@@ -4,6 +4,11 @@ import { logger } from '../utility/logger.js'
 
 const verifyPermissions = (requiredPermissions: PermissionKey[]) => {
   return (req: Request, res: Response, next: NextFunction) => {
+    // Super Admin has universal access
+    if (req?.userRole === 'Admin') {
+      return next()
+    }
+
     const userPermissions = req?.permissions || {}
     const hasPermission = requiredPermissions.every(
       permission => userPermissions[permission]

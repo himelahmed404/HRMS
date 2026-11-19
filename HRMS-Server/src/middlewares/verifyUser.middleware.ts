@@ -1,6 +1,9 @@
 import type { NextFunction, Request, Response } from 'express'
 import { fromNodeHeaders } from 'better-auth/node'
 import { auth } from '../config/auth.config.js'
+import Role from '../module/role/role.model.js'
+import User from '../module/auth/user.model.js'
+import { PERMISSIONS_LIST } from '../constants/permissions.constant.js'
 
 export const verifyUserMiddleware = async (
   req: Request,
@@ -19,44 +22,37 @@ export const verifyUserMiddleware = async (
 
     req.userId = session.user.id
     req.username = session.user.name || session.user.email
+    req.userEmail = session.user.email
 
-    req.permissions = {
-      readEmployeeList: true,
-      createEmployee: false,
-      readRoleList: true,
-      createRole: true,
-      updateRole: true,
-      deleteRole: true,
-      restoreRole: true,
-      readDepartmentList: true,
-      createDepartment: true,
-      updateDepartment: true,
-      deleteDepartment: true,
-      restoreDepartment: true,
-      readDepartment: true,
+    // Resolve user role: check session, or fallback to user database record
+    let userRole = (session.user as any).role
+    if (!userRole) {
+      const dbUser = await User.findById(session.user.id).select('role').lean()
+      userRole = dbUser?.role || 'Employee'
+    }
+    req.userRole = userRole
 
-      readAssetList: true,
-      createAsset: true,
-      readAsset: true,
-      updateAsset: true,
-      restoreAsset: true,
-      deleteAsset: true,
+    // If Admin, grant universal permissions
+    if (userRole === 'Admin') {
+      req.permissions = Object.fromEntries(
+        PERMISSIONS_LIST.map(permission => [permission, true])
+      )
+      return next()
+    }
 
-      createHoliday: true,
-      deleteHoliday: true,
-      readHoliday: true,
-      assignDepartment: true,
-      transferDepartment: true,
-      readDepartmentAssignList: true,
-      readDepartmentAssign: true,
-      updateDepartmentAssign: true,
-      deleteDepartmentAssign: true,
-      restoreDepartmentAssign: true,
-      readShift: true,
-      createShift: true,
-      updateShift: true,
-      deleteShift: true,
-      restoreShift: true
+    // Dynamic resolution for other roles (HR, Employee, Custom)
+    const roleDoc = await Role.findOne({ name: userRole, isDeleted: false }).lean()
+
+    if (roleDoc && roleDoc.permissions) {
+      req.permissions = roleDoc.permissions as Record<string, boolean>
+    } else {
+      // Default safe permission set
+      req.permissions = Object.fromEntries(
+        PERMISSIONS_LIST.map(permission => [
+          permission,
+          permission.startsWith('read')
+        ])
+      )
     }
 
     next()
