@@ -17,6 +17,9 @@ import {
   LuBuilding2,
   LuHistory,
   LuFileText,
+  LuClock,
+  LuTrash2,
+  LuLaptop,
 } from "react-icons/lu";
 import { AppRole } from "@/types/auth.types";
 
@@ -57,6 +60,12 @@ export const ROLE_OVERVIEW_MENUS: Record<AppRole, NavItem[]> = {
     { title: "User management", href: "/employees", icon: LuUsers, allowedRoles: ["Admin"] },
     { title: "Roles & permissions", href: "/roles", icon: LuShieldCheck, allowedRoles: ["Admin"] },
     { title: "Organization", href: "/departments", icon: LuBuilding2, allowedRoles: ["Admin"] },
+    { title: "Work schedules", href: "/shifts", icon: LuClock, allowedRoles: ["Admin"] },
+    { title: "Holiday calendar", href: "/holidays", icon: LuCalendarCheck, allowedRoles: ["Admin"] },
+    { title: "Company assets", href: "/assets", icon: LuLaptop, allowedRoles: ["Admin"] },
+    { title: "Review queue", href: "/review-queue", icon: LuSlidersHorizontal, allowedRoles: ["Admin"] },
+    { title: "Payroll", href: "/payroll", icon: LuBadgeDollarSign, allowedRoles: ["Admin"] },
+    { title: "Recycle bin", href: "/admin/recycle-bin", icon: LuTrash2, allowedRoles: ["Admin"] },
     { title: "Audit log", href: "/audit-log", icon: LuHistory, allowedRoles: ["Admin"] },
     { title: "System Settings", href: "/system-settings", icon: LuSlidersHorizontal, allowedRoles: ["Admin"] },
   ],

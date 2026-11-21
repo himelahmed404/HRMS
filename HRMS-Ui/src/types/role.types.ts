@@ -53,6 +53,7 @@ export interface RoleInterface {
   createdBy?: string;
   updatedBy?: string;
   isDeleted?: boolean;
+  deletedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
