@@ -169,7 +169,7 @@ export const employeeService = {
       assignmentMap.set(a.user.toString(), a.department)
     })
 
-    const employees = users.map(user => ({
+    const employees = users.map((user: any) => ({
       _id: user._id,
       name: user.name,
       email: user.email,
@@ -202,7 +202,7 @@ export const employeeService = {
       throw error
     }
 
-    const user = await User.findById(id)
+    const user: any = await User.findById(id)
       .populate({ path: 'shift', select: 'shiftTitle startAt endAt offDay status' })
       .lean()
 

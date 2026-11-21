@@ -27,7 +27,7 @@ export const verifyUserMiddleware = async (
     // Resolve user role: check session, or fallback to user database record
     let userRole = (session.user as any).role
     if (!userRole) {
-      const dbUser = await User.findById(session.user.id).select('role').lean()
+      const dbUser: any = await User.findById(session.user.id).select('role').lean()
       userRole = dbUser?.role || 'Employee'
     }
     req.userRole = userRole
