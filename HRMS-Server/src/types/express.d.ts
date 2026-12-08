@@ -5,6 +5,8 @@ declare global {
     interface Request {
       userId?: string
       username?: string
+      userEmail?: string
+      userRole?: string
       permissions?: { [key: string]: boolean }
     }
   }

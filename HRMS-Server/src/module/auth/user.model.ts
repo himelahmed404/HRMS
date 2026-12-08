@@ -9,8 +9,25 @@ const userSchema = new Schema(
     image: { type: String },
     role: {
       type: String,
-      enum: SYSTEM_ROLES,
       default: 'Employee'
+    },
+    status: {
+      type: String,
+      enum: ['active', 'disabled'],
+      default: 'active'
+    },
+    shift: {
+      type: Schema.Types.ObjectId,
+      ref: 'Shift',
+      default: null
+    },
+    isDeleted: {
+      type: Boolean,
+      default: false
+    },
+    deletedAt: {
+      type: Date,
+      default: null
     }
   },
   {

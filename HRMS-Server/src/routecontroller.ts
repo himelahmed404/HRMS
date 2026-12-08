@@ -12,10 +12,14 @@ import { leaveRoutes } from './module/leave/leave.route.js'
 import { roleRoutes } from './module/role/role.route.js'
 import holidayRoute from './module/shiftHoliday/holiday/holiday.route.js'
 import shiftRouter from './module/shiftHoliday/shift/shift.route.js'
+import { employeeRoutes } from './module/employee/employee.route.js'
+import { auditLogRoutes } from './module/auditLog/auditLog.route.js'
 
 const router: Router = Router()
 
 // Register module routes
+router.use('/employees', employeeRoutes)
+router.use('/audit-logs', auditLogRoutes)
 router.use('/attendance', attendanceRoutes)
 router.use('/tasks', taskRoutes)
 router.use('/payslip', payrollRoutes)

@@ -20,20 +20,20 @@ router.get(
   verifyPermissions(['readAssetList']),
   getAllAssetController
 )
-// --- SINGLE ASSET ROUTES ---
-router.get(
-  '/:id',
-  verifyUser,
-  verifyPermissions(['readAsset']),
-  getAssetController
-)
-
 // MUST be placed before '/:id' to prevent Express from treating 'recycle_bin' as an ID
 router.get(
   '/recycle_bin',
   verifyUser,
   verifyPermissions(['readAsset']),
   getAssetRecycleBinController
+)
+
+// --- SINGLE ASSET ROUTES ---
+router.get(
+  '/:id',
+  verifyUser,
+  verifyPermissions(['readAsset']),
+  getAssetController
 )
 
 router.post(
