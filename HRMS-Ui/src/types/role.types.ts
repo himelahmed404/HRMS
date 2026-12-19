@@ -40,16 +40,23 @@ export type PermissionKey =
   | 'createShift'
   | 'updateShift'
   | 'deleteShift'
-  | 'restoreShift';
+  | 'restoreShift'
+  | 'manageLeaveBalance';
 
 export type PermissionsMap = Record<PermissionKey, boolean>;
+
+export interface RolePermissionCatalog {
+  groups: Record<string, PermissionKey[]>;
+  permissions: PermissionKey[];
+  requiredAdminPermissions: PermissionKey[];
+}
 
 export interface RoleInterface {
   _id: string;
   name: string;
   description?: string;
-  status: 'active' | 'inactive';
-  permissions: Record<string, boolean>;
+  status: 'active' | 'inactive' | 'disabled';
+  permissions: PermissionsMap;
   createdBy?: string;
   updatedBy?: string;
   isDeleted?: boolean;

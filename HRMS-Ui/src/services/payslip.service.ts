@@ -52,8 +52,10 @@ export const payslipService = {
   /**
    * Get employee payslips list from MongoDB
    */
-  async getMyPayslips() {
-    return apiClient.get<ApiResponse<PayslipRecord[]>>('/payslip/my-payslips');
+  async getMyPayslips(page = 1, limit = 50) {
+    return apiClient.get<ApiResponse<PayslipRecord[]>>('/payslip/my-payslips', {
+      params: { page, limit }
+    });
   },
 
   /**

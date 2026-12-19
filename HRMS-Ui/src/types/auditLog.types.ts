@@ -6,7 +6,7 @@ export interface AuditLogRecord {
   action: string;
   targetResource: string;
   targetId?: string;
-  details?: Record<string, any>;
+  details?: Record<string, unknown>;
   ipAddress?: string;
   createdAt: string;
   updatedAt?: string;

@@ -2,6 +2,8 @@ import { Metadata } from "next";
 import RoleGuard from "@/components/guards/RoleGuard";
 import ShiftTable from "@/components/modules/shifts/ShiftTable";
 
+export const instant = false;
+
 export const metadata: Metadata = {
   title: "Shift Management | EuITSols HRMS",
 };

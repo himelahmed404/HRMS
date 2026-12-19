@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.23.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck HRMS-Server
+        run: pnpm --filter hrms-server exec tsc --noEmit -p tsconfig.json
+
+      - name: Typecheck HRMS-Ui
+        run: pnpm --filter hrms-ui exec tsc --noEmit -p tsconfig.json
+
+      - name: Lint HRMS-Ui
+        run: pnpm --filter hrms-ui lint

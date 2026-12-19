@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   LuUsers,
   LuCalendarCheck,
@@ -14,34 +14,39 @@ import {
 } from "react-icons/lu";
 import { attendanceService, AttendanceRosterRecord } from "@/services/attendance.service";
 import type { AttendanceDevice } from "@/types/attendance.types";
+import { useLanguage } from "@/context/LanguageContext";
+import { useLocationSearch } from "@/hooks/useLocationSearch";
 
-function formatTime(value: string | null) {
+function formatTime(value: string | null, locale?: string) {
   if (!value) return "—";
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? "—"
-    : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    : date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
 }
 
-function formatDuration(minutes: number | null) {
+function formatDuration(minutes: number | null, t: (value: string) => string, locale?: string) {
   if (minutes === null) return "—";
-  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+  return `${Math.floor(minutes / 60).toLocaleString(locale)} ${t("hours")} ${new Intl.NumberFormat(locale, { minimumIntegerDigits: 2 }).format(minutes % 60)} ${t("minutes")}`;
 }
 
-function statusLabel(status: string) {
-  return status.replaceAll("_", " ");
+function statusLabel(status: string, t: (value: string) => string) {
+  return t(status.replaceAll("_", " "));
 }
 
 export default function HRAttendanceView() {
-  const [search, setSearch] = useState("");
+  const { t, language } = useLanguage();
+  const locale = language === "bn" ? "bn-BD" : undefined;
+  const locationSearch = useLocationSearch();
+  const initialSearch = new URLSearchParams(locationSearch).get("search") ?? "";
+  const [searchOverride, setSearchOverride] = useState<string | null>(null);
+  const search = searchOverride ?? initialSearch;
   const [roster, setRoster] = useState<AttendanceRosterRecord[]>([]);
   const [devices, setDevices] = useState<AttendanceDevice[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const loadData = async () => {
-    setIsLoading(true);
-    setError("");
+  const loadData = useCallback(async () => {
     const [rosterResult, deviceResult] = await Promise.allSettled([
       attendanceService.getRoster(),
       attendanceService.getDevices(),
@@ -63,16 +68,11 @@ export default function HRAttendanceView() {
     }
     setError(errors.join(" "));
     setIsLoading(false);
-  };
-
-  useEffect(() => {
-    void loadData();
   }, []);
 
   useEffect(() => {
-    const search = new URLSearchParams(window.location.search).get("search");
-    if (search) setSearch(search);
-  }, []);
+    void Promise.resolve().then(loadData);
+  }, [loadData]);
 
   const filteredRoster = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -93,36 +93,40 @@ export default function HRAttendanceView() {
     <div className="mx-auto max-w-7xl space-y-6 pb-10">
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Company attendance</h1>
-          <p className="mt-1 text-sm text-slate-500">Today&apos;s employee attendance and registered devices.</p>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">{t("Company attendance")}</h1>
+          <p className="mt-1 text-sm text-slate-500">{t("Today's employee attendance and registered devices.")}</p>
         </div>
         <button
           type="button"
-          onClick={() => void loadData()}
+          onClick={() => {
+            setIsLoading(true);
+            setError("");
+            void loadData();
+          }}
           disabled={isLoading}
           className="inline-flex items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 disabled:opacity-50 sm:self-auto"
         >
-          <LuRefreshCw className={isLoading ? "animate-spin" : ""} /> Refresh
+          <LuRefreshCw className={isLoading ? "animate-spin" : ""} /> {t("Refresh")}
         </button>
       </header>
 
       {error && (
-        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{t(error)}</p>
       )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         {[
-          { label: "Employees", count: roster.length, icon: <LuUsers />, color: "text-slate-700" },
-          { label: "Checked in", count: presentCount, icon: <LuCalendarCheck />, color: "text-emerald-600" },
-          { label: "Late arrivals", count: lateCount, icon: <LuClock />, color: "text-amber-600" },
-          { label: "Absent", count: absentCount, icon: <LuCircleAlert />, color: "text-rose-600" },
-          { label: "Approved leave", count: leaveCount, icon: <LuCalendarCheck />, color: "text-sky-600" },
+          { label: t("Employees"), count: roster.length, icon: <LuUsers />, color: "text-slate-700" },
+          { label: t("Checked in"), count: presentCount, icon: <LuCalendarCheck />, color: "text-emerald-600" },
+          { label: t("Late arrivals"), count: lateCount, icon: <LuClock />, color: "text-amber-600" },
+          { label: t("Absent"), count: absentCount, icon: <LuCircleAlert />, color: "text-rose-600" },
+          { label: t("Approved leave"), count: leaveCount, icon: <LuCalendarCheck />, color: "text-sky-600" },
         ].map((metric) => (
           <div key={metric.label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{metric.label}</p>
-                <p className={`mt-2 text-2xl font-bold ${metric.color}`}>{isLoading ? "…" : metric.count}</p>
+                <p className={`mt-2 text-2xl font-bold ${metric.color}`}>{isLoading ? "…" : metric.count.toLocaleString(locale)}</p>
               </div>
               <span className={`text-xl ${metric.color}`}>{metric.icon}</span>
             </div>
@@ -133,16 +137,16 @@ export default function HRAttendanceView() {
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">Attendance roster</h2>
-            <p className="mt-1 text-xs text-slate-500">Statuses are based on today&apos;s attendance, approved leave, and assigned shift.</p>
+            <h2 className="text-lg font-bold text-slate-900">{t("Attendance roster")}</h2>
+            <p className="mt-1 text-xs text-slate-500">{t("Statuses are based on today's attendance, approved leave, and assigned shift.")}</p>
           </div>
           <label className="relative block w-full sm:max-w-xs">
             <LuSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="search"
-              placeholder="Search employees"
+              placeholder={t("Search employees")}
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => setSearchOverride(event.target.value)}
               className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-sky-500"
             />
           </label>
@@ -152,14 +156,14 @@ export default function HRAttendanceView() {
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 text-slate-500">
               <tr>
-                <th className="px-3 py-3">Employee</th>
-                <th className="px-3 py-3">Department</th>
-                <th className="px-3 py-3">Check-in</th>
-                <th className="px-3 py-3">Check-out</th>
-                <th className="px-3 py-3">Break</th>
-                <th className="px-3 py-3">Effective</th>
-                <th className="px-3 py-3">Device / verification</th>
-                <th className="px-3 py-3">Status</th>
+                <th className="px-3 py-3">{t("Employee")}</th>
+                <th className="px-3 py-3">{t("Department")}</th>
+                <th className="px-3 py-3">{t("Check-in")}</th>
+                <th className="px-3 py-3">{t("Check-out")}</th>
+                <th className="px-3 py-3">{t("Break")}</th>
+                <th className="px-3 py-3">{t("Effective")}</th>
+                <th className="px-3 py-3">{t("Device / verification")}</th>
+                <th className="px-3 py-3">{t("Status")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -170,10 +174,10 @@ export default function HRAttendanceView() {
                     <p className="mt-0.5 text-[11px] text-slate-400">{record.email}</p>
                   </td>
                   <td className="px-3 py-3 text-slate-600">{record.department || "—"}</td>
-                  <td className="px-3 py-3 text-slate-700">{formatTime(record.checkIn)}</td>
-                  <td className="px-3 py-3 text-slate-700">{formatTime(record.checkOut)}</td>
-                  <td className="px-3 py-3 text-slate-600">{record.breakMinutes === null ? "—" : `${record.breakMinutes} min`}</td>
-                  <td className="px-3 py-3 font-medium text-slate-800">{formatDuration(record.effectiveWorkedMinutes)}</td>
+                  <td className="px-3 py-3 text-slate-700">{formatTime(record.checkIn, locale)}</td>
+                  <td className="px-3 py-3 text-slate-700">{formatTime(record.checkOut, locale)}</td>
+                  <td className="px-3 py-3 text-slate-600">{record.breakMinutes === null ? "—" : `${record.breakMinutes.toLocaleString(locale)} ${t("minutes")}`}</td>
+                  <td className="px-3 py-3 font-medium text-slate-800">{formatDuration(record.effectiveWorkedMinutes, t, locale)}</td>
                   <td className="px-3 py-3 text-slate-600">
                     <span className="inline-flex items-center gap-1.5">
                       {record.verifyMode === "FINGERPRINT" && <LuFingerprint />}
@@ -184,7 +188,7 @@ export default function HRAttendanceView() {
                   </td>
                   <td className="px-3 py-3">
                     <span className="rounded-full bg-slate-100 px-2 py-1 font-semibold capitalize text-slate-700">
-                      {statusLabel(record.status)}
+                      {statusLabel(record.status, t)}
                     </span>
                   </td>
                 </tr>
@@ -192,7 +196,7 @@ export default function HRAttendanceView() {
               {!isLoading && filteredRoster.length === 0 && (
                 <tr>
                   <td colSpan={8} className="py-10 text-center text-sm text-slate-400">
-                    {search ? "No employees match your search." : "No employee attendance data is available."}
+                    {search ? t("No employees match your search.") : t("No employee attendance data is available.")}
                   </td>
                 </tr>
               )}
@@ -203,11 +207,11 @@ export default function HRAttendanceView() {
 
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-slate-900">Attendance devices</h2>
-          <p className="text-xs text-slate-500">{onlineDevices} online / {devices.length} registered</p>
+          <h2 className="text-lg font-bold text-slate-900">{t("Attendance devices")}</h2>
+          <p className="text-xs text-slate-500">{onlineDevices.toLocaleString(locale)} {t("online")} / {devices.length.toLocaleString(locale)} {t("registered")}</p>
         </div>
         {devices.length === 0 ? (
-          <p className="mt-4 text-sm text-slate-400">No registered attendance devices.</p>
+          <p className="mt-4 text-sm text-slate-400">{t("No registered attendance devices.")}</p>
         ) : (
           <div className="mt-4 grid gap-3 md:grid-cols-2">
             {devices.map((device) => (

@@ -17,8 +17,10 @@ export const helpCenterService = {
     description: string;
   }) => apiClient.post<ApiResponse<SupportTicket>>("/help-center/tickets", payload),
 
-  getMyTickets: () =>
-    apiClient.get<ApiResponse<SupportTicket[]>>("/help-center/tickets/my"),
+  getMyTickets: (page = 1, limit = 50) =>
+    apiClient.get<ApiResponse<SupportTicket[]>>("/help-center/tickets/my", {
+      params: { page, limit },
+    }),
 };
 
 export default helpCenterService;

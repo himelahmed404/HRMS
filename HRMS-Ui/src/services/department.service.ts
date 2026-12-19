@@ -11,7 +11,12 @@ export const departmentService = {
   getById: (id: string) =>
     apiClient.get<ApiResponse<DepartmentInterface>>(`/departments/${id}`),
 
-  create: (data: { name: string; description?: string }) =>
+  create: (data: {
+    name: string;
+    description?: string;
+    dept_id?: string;
+    status?: DepartmentInterface["status"];
+  }) =>
     apiClient.post<ApiResponse<DepartmentInterface>>("/departments", data),
 
   update: (id: string, data: Partial<DepartmentInterface>) =>

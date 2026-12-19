@@ -1,63 +1,93 @@
-export const PERMISSIONS_LIST = [
-  // Read Employee Data
-  'readEmployeeList',
-  'readEmployee',
-  'createEmployee',
-  'updateEmployee',
-  'deleteEmployee',
+export const PERMISSION_GROUPS = {
+  Employees: [
+    'readEmployeeList',
+    'readEmployee',
+    'createEmployee',
+    'updateEmployee',
+    'deleteEmployee'
+  ],
+  Roles: [
+    'readRoleList',
+    'readRole',
+    'createRole',
+    'updateRole',
+    'deleteRole',
+    'restoreRole'
+  ],
+  Departments: [
+    'readDepartmentList',
+    'readDepartment',
+    'createDepartment',
+    'updateDepartment',
+    'deleteDepartment',
+    'restoreDepartment'
+  ],
+  Assets: [
+    'readAssetList',
+    'assignAsset',
+    'createAsset',
+    'readAsset',
+    'updateAsset',
+    'deleteAsset',
+    'restoreAsset'
+  ],
+  Holidays: [
+    'readHolidayList',
+    'readHoliday',
+    'createHoliday',
+    'updateHoliday',
+    'deleteHoliday',
+    'restoreHoliday'
+  ],
+  'Department Assignments': [
+    'assignDepartment',
+    'transferDepartment',
+    'readDepartmentAssignList',
+    'readDepartmentAssign',
+    'updateDepartmentAssign',
+    'deleteDepartmentAssign',
+    'restoreDepartmentAssign'
+  ],
+  Shifts: [
+    'readShift',
+    'createShift',
+    'updateShift',
+    'deleteShift',
+    'restoreShift'
+  ],
+  'Leave policy': [
+    'manageLeaveBalance'
+  ]
+} as const
 
-  // Read Role Data
+export type PermissionKey =
+  (typeof PERMISSION_GROUPS)[keyof typeof PERMISSION_GROUPS][number]
+
+export const PERMISSIONS_LIST = Object.values(PERMISSION_GROUPS).flat() as PermissionKey[]
+
+export const ADMIN_ROLE_REQUIRED_PERMISSIONS = [
   'readRoleList',
   'readRole',
   'createRole',
   'updateRole',
-  'deleteRole',
-  'restoreRole',
+  'manageLeaveBalance'
+] as const satisfies readonly PermissionKey[]
 
-  // Read Department Data
-  'readDepartmentList',
-  'readDepartment',
-  'createDepartment',
-  'updateDepartment',
-  'deleteDepartment',
-  'restoreDepartment',
+const requiredAdminPermissions = new Set<string>(
+  ADMIN_ROLE_REQUIRED_PERMISSIONS
+)
 
-  // Read Assets Data
-  'readAssetList',
-  'assignAsset',
-  'createAsset',
-  'readAsset',
-  'updateAsset',
-  'deleteAsset',
-  'restoreAsset',
-
-  // Read Holidays data
-  'readHolidayList',
-  'readHoliday',
-  'createHoliday',
-  'updateHoliday',
-  'deleteHoliday',
-  'restoreHoliday',
-
-  // Department Assignment Data
-  'assignDepartment',
-  'transferDepartment',
-  'readDepartmentAssignList',
-  'readDepartmentAssign',
-  'updateDepartmentAssign',
-  'deleteDepartmentAssign',
-  'restoreDepartmentAssign',
-
-  // Shift Assignment Data
-  'readShift',
-  'createShift',
-  'updateShift',
-  'deleteShift',
-  'restoreShift'
-] as const
-
-// Automatically derive the TypeScript type from the array
-export type PermissionKey = typeof PERMISSIONS_LIST[number]
-
-// Automatically create a type where all keys map to a boolean
 export type PermissionsMap = Record<PermissionKey, boolean>
+
+export const normalizeRolePermissions = (
+  permissions: Partial<Record<PermissionKey, unknown>> | null | undefined,
+  roleName?: string
+): PermissionsMap =>
+  Object.fromEntries(
+    PERMISSIONS_LIST.map(permission => [
+      permission,
+      roleName === 'Admin' && requiredAdminPermissions.has(permission)
+        ? true
+        : permissions?.[permission] === true
+    ])
+  ) as PermissionsMap

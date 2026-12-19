@@ -6,7 +6,6 @@ import {
   LuCalendar,
   LuChevronDown,
   LuUpload,
-  LuCheck,
   LuClock,
   LuX,
   LuFileText,
@@ -16,15 +15,31 @@ import {
 import {
   leaveService,
   LeaveBalanceData,
+  LeavePolicyData,
   LeaveRequestRecord,
-  LeaveType,
   DurationType,
 } from "@/services/leave.service";
-import { getShiftWeekday, getWeekdayName, parseDateOnly } from "@/utils/workSchedule";
+import {
+  getCalendarDateKey,
+  getShiftWeekday,
+  getWeekdayName,
+  parseDateOnly,
+} from "@/utils/workSchedule";
+import { useLanguage } from "@/context/LanguageContext";
+import { INFINITE_PAGE_SIZE } from "@/hooks/useInfiniteData";
 
 export default function EmployeeLeaveRequestView() {
+  const { t, language } = useLanguage();
   const { user } = useAuth();
-
+  const locale = language === "bn" ? "bn-BD" : undefined;
+  const numberFormat = new Intl.NumberFormat(locale);
+  const [leavePolicy, setLeavePolicy] = useState<LeavePolicyData | null>(null);
+  const [policyLoading, setPolicyLoading] = useState(true);
+  const [policyError, setPolicyError] = useState("");
+  const formatDate = (value: string) => {
+    const date = parseDateOnly(value);
+    return date ? date.toLocaleDateString(locale) : value;
+  };
   // Balance state
   const [balance, setBalance] = useState<LeaveBalanceData | null>(null);
   const [balanceLoading, setBalanceLoading] = useState(true);
@@ -41,10 +56,13 @@ export default function EmployeeLeaveRequestView() {
   const [myRequests, setMyRequests] = useState<LeaveRequestRecord[]>([]);
   const [highlightedRequestId, setHighlightedRequestId] = useState<string | null>(null);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+  const [isLoadingMoreHistory, setIsLoadingMoreHistory] = useState(false);
+  const [historyHasMore, setHistoryHasMore] = useState(false);
+  const [historyPage, setHistoryPage] = useState(1);
   const [historyError, setHistoryError] = useState("");
 
   // Form states
-  const [leaveType, setLeaveType] = useState<LeaveType | "">("");
+  const [leaveTypeId, setLeaveTypeId] = useState("");
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
   const [durationType, setDurationType] = useState<DurationType>("Full Day");
@@ -89,6 +107,30 @@ export default function EmployeeLeaveRequestView() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    leaveService
+      .getPolicy()
+      .then((response) => {
+        if (!active) return;
+        if (!response.data) throw new Error("Organization leave policy is unavailable.");
+        setLeavePolicy(response.data);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setPolicyError(
+          error instanceof Error ? error.message : "Unable to load leave policy.",
+        );
+      })
+      .finally(() => {
+        if (active) setPolicyLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     if (!user?.id) return;
     let active = true;
 
@@ -121,9 +163,14 @@ export default function EmployeeLeaveRequestView() {
     setHistoryError("");
     setShowHistoryModal(true);
     try {
-      const res = await leaveService.getMyRequests();
+      const res = await leaveService.getMyRequests(1, INFINITE_PAGE_SIZE);
       if (res?.data) {
         setMyRequests(res.data);
+        setHistoryPage(1);
+        setHistoryHasMore(res.data.length === INFINITE_PAGE_SIZE);
+      } else {
+        setMyRequests([]);
+        setHistoryHasMore(false);
       }
     } catch (error: unknown) {
       setHistoryError(error instanceof Error ? error.message : "Unable to load leave requests.");
@@ -132,15 +179,57 @@ export default function EmployeeLeaveRequestView() {
     }
   }, []);
 
+  const loadMoreHistory = async () => {
+    if (isLoadingMoreHistory || !historyHasMore) return;
+    setIsLoadingMoreHistory(true);
+    setHistoryError("");
+    try {
+      const nextPage = historyPage + 1;
+      const response = await leaveService.getMyRequests(nextPage, INFINITE_PAGE_SIZE);
+      const pageData = response.data ?? [];
+      setMyRequests((current) => [...current, ...pageData]);
+      setHistoryPage(nextPage);
+      setHistoryHasMore(pageData.length === INFINITE_PAGE_SIZE);
+    } catch (error: unknown) {
+      setHistoryError(error instanceof Error ? error.message : "Unable to load leave requests.");
+    } finally {
+      setIsLoadingMoreHistory(false);
+    }
+  };
+
   useEffect(() => {
     const requestId = new URLSearchParams(window.location.search).get("requestId");
     if (!requestId) return;
-    setHighlightedRequestId(requestId);
-    void loadHistory();
+    void Promise.resolve().then(() => {
+      setHighlightedRequestId(requestId);
+      void loadHistory();
+    });
   }, [loadHistory]);
 
+  const selectedLeaveType = leavePolicy?.leaveTypes.find(
+    (type) => type.id === leaveTypeId && type.active,
+  ) ?? null;
+  const selectedLeaveBalance =
+    balance?.entries.find((entry) => entry.leaveTypeId === leaveTypeId) ?? null;
+
+  const requestDateError = useMemo(() => {
+    if (!selectedLeaveType || selectedLeaveType.noRequestRestrictions || !startDate) return "";
+    const today = getCalendarDateKey(new Date());
+    const todayDate = new Date(`${today}T00:00:00Z`);
+    const earliest = new Date(todayDate);
+    earliest.setUTCDate(earliest.getUTCDate() + selectedLeaveType.requestDaysBefore);
+    const latestPast = new Date(todayDate);
+    latestPast.setUTCDate(latestPast.getUTCDate() - selectedLeaveType.requestDaysAfter);
+    const earliestKey = earliest.toISOString().slice(0, 10);
+    const latestPastKey = latestPast.toISOString().slice(0, 10);
+    const allowedFuture = startDate >= earliestKey;
+    const allowedPast = startDate <= today && startDate >= latestPastKey;
+    if (allowedFuture || allowedPast) return "";
+    return `${selectedLeaveType.name} requests require ${selectedLeaveType.requestDaysBefore} day(s) of advance notice, or must be submitted within ${selectedLeaveType.requestDaysAfter} day(s) after the leave date.`;
+  }, [selectedLeaveType, startDate]);
+
   const calculation = useMemo(() => {
-    if (!startDate || !endDate || !workSchedule || !balance) return null;
+    if (!startDate || !endDate || !workSchedule || !balance || !selectedLeaveType) return null;
 
     const start = parseDateOnly(startDate);
     const end = parseDateOnly(endDate);
@@ -168,17 +257,12 @@ export default function EmployeeLeaveRequestView() {
     }
 
     const totalDeduction = workingDaysCount;
-    let remainingAfter = null;
-
-    if (leaveType === "Casual leave") {
-      remainingAfter = balance.casualRemaining - totalDeduction;
-    } else if (leaveType === "Medical leave") {
-      remainingAfter = balance.medicalRemaining - totalDeduction;
-    } else if (leaveType === "Earned leave") {
-      remainingAfter = balance.earnedRemaining - totalDeduction;
-    } else if (leaveType === "Unpaid leave") {
-      remainingAfter = 0;
-    }
+    const remainingAfter =
+      selectedLeaveType.period === "unlimited" || selectedLeaveBalance?.remaining === null
+        ? null
+        : selectedLeaveBalance
+          ? selectedLeaveBalance.remaining - totalDeduction
+          : null;
 
     return {
       workingDaysCount,
@@ -187,13 +271,13 @@ export default function EmployeeLeaveRequestView() {
       remainingAfter,
       isExceeded: remainingAfter !== null && remainingAfter < 0,
     };
-  }, [startDate, endDate, durationType, leaveType, balance, workSchedule]);
+  }, [startDate, endDate, durationType, selectedLeaveBalance, selectedLeaveType, balance, workSchedule]);
 
   const isInvalidHalfDayRange =
     durationType !== "Full Day" && Boolean(startDate && endDate) && startDate !== endDate;
 
   const isFormValid =
-    leaveType !== "" &&
+    selectedLeaveType !== null &&
     balance !== null &&
     startDate !== "" &&
     endDate !== "" &&
@@ -202,18 +286,25 @@ export default function EmployeeLeaveRequestView() {
     !scheduleLoading &&
     !scheduleError &&
     workSchedule !== null &&
+    !policyLoading &&
+    leavePolicy !== null &&
+    !policyError &&
     !isInvalidHalfDayRange &&
+    !requestDateError &&
     calculation !== null &&
     calculation.totalDeduction > 0 &&
-    !calculation.isExceeded;
+    !calculation.isExceeded &&
+    (selectedLeaveType?.period === "unlimited" || selectedLeaveBalance !== null);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
       if (file.size > 5 * 1024 * 1024) {
-        alert("File size exceeds 5MB limit.");
+        setErrorMessage("File size exceeds 5MB limit.");
+        e.target.value = "";
         return;
       }
+      setErrorMessage("");
       setAttachment(file);
     }
   };
@@ -227,7 +318,7 @@ export default function EmployeeLeaveRequestView() {
 
     try {
       const res = await leaveService.applyLeave({
-        leaveType: leaveType as LeaveType,
+        leaveTypeId,
         startDate,
         endDate,
         durationType,
@@ -246,7 +337,7 @@ export default function EmployeeLeaveRequestView() {
         // Reset form after delay
         setTimeout(() => {
           setSubmitSuccess(false);
-          setLeaveType("");
+          setLeaveTypeId("");
           setStartDate("");
           setEndDate("");
           setDurationType("Full Day");
@@ -264,15 +355,13 @@ export default function EmployeeLeaveRequestView() {
   };
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto pb-12 select-none">
+    <div className="space-y-6 max-w-5xl mx-auto pb-12">
       {/* 1. Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-            Leave request
-          </h1>
+          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">{t("Leave request")}</h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Plan your time away and see your balance before you submit.
+            {t("Plan your time away and see your balance before you submit.")}
           </p>
         </div>
 
@@ -281,49 +370,58 @@ export default function EmployeeLeaveRequestView() {
           onClick={loadHistory}
           className="self-start sm:self-auto bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold px-4 py-2 rounded-xl shadow-2xs transition cursor-pointer"
         >
-          My requests
+          {t("My requests")}
         </button>
       </div>
 
-      {/* 2. Leave Balance Cards (3 Columns) */}
+      {/* Leave balances reflect the organization's current policy cycle. */}
       {balanceError && (
         <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
-          {balanceError}
+          {t(balanceError)}
         </p>
       )}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        {/* Card 1: Casual Leave */}
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-xs">
-          <p className="text-xs font-semibold text-slate-500">Casual leave</p>
-          <p className="text-2xl sm:text-3xl font-bold text-slate-900 mt-1 tracking-tight">
-            {balanceLoading ? "Loading..." : balance ? `${balance.casualRemaining} days` : "Unavailable"}
-          </p>
-          <p className="text-xs text-slate-400 mt-1">
-            {balance ? `of ${balance.casualTotal} days total` : "Live balance unavailable"}
-          </p>
-        </div>
-
-        {/* Card 2: Medical Leave */}
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-xs">
-          <p className="text-xs font-semibold text-slate-500">Medical leave</p>
-          <p className="text-2xl sm:text-3xl font-bold text-slate-900 mt-1 tracking-tight">
-            {balanceLoading ? "Loading..." : balance ? `${balance.medicalRemaining} days` : "Unavailable"}
-          </p>
-          <p className="text-xs text-slate-400 mt-1">
-            {balance ? `of ${balance.medicalTotal} days total` : "Live balance unavailable"}
-          </p>
-        </div>
-
-        {/* Card 3: Earned Leave */}
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-xs">
-          <p className="text-xs font-semibold text-slate-500">Earned leave</p>
-          <p className="text-2xl sm:text-3xl font-bold text-slate-900 mt-1 tracking-tight">
-            {balanceLoading ? "Loading..." : balance ? `${balance.earnedRemaining} days` : "Unavailable"}
-          </p>
-          <p className="text-xs text-slate-400 mt-1">
-            {balance ? `of ${balance.earnedTotal} days total` : "Live balance unavailable"}
-          </p>
-        </div>
+      {policyError && (
+        <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
+          {t(policyError)}
+        </p>
+      )}
+      {policyLoading && (
+        <p role="status" className="text-xs text-slate-500">
+          {t("Loading organization leave policy...")}
+        </p>
+      )}
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        {balanceLoading ? (
+          <p className="text-xs text-slate-500">{t("Loading leave balances...")}</p>
+        ) : balance?.entries.length ? (
+          balance.entries.map((entry) => (
+            <div
+              key={entry.leaveTypeId}
+              className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-xs"
+            >
+              <p className="text-xs font-semibold text-slate-500">{t(entry.name)}</p>
+              <p className="mt-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+                {entry.remaining === null
+                  ? t("Unlimited")
+                  : `${numberFormat.format(entry.remaining)} ${t("days")}`}
+              </p>
+              <p className="mt-1 text-xs text-slate-400">
+                {entry.total === null
+                  ? t("No balance limit")
+                  : `${t("of")} ${numberFormat.format(entry.total)} ${t("days per")} ${
+                      entry.period === "yearly" ? t("year") : t("month")
+                    }`}
+              </p>
+              {entry.periodKey && (
+                <p className="mt-1 text-[11px] text-slate-400">
+                  {t("Current cycle")}: {entry.periodKey}
+                </p>
+              )}
+            </div>
+          ))
+        ) : (
+          <p className="text-xs text-slate-500">{t("No active leave types are available.")}</p>
+        )}
       </div>
 
       {/* 3. Main Container: Request Time Off */}
@@ -331,28 +429,28 @@ export default function EmployeeLeaveRequestView() {
         {/* Header Bar */}
         <div className="p-6 sm:p-7 border-b border-slate-100 flex items-center justify-between">
           <h2 className="text-base sm:text-lg font-bold text-slate-900">
-            Request time off
+            {t("Request time off")}
           </h2>
           <span className="text-xs text-slate-400 font-medium">
-            * Required fields
+            {t("* Required fields")}
           </span>
         </div>
 
         {/* Success Alert Banner */}
         {submitSuccess && (
-          <div className="mx-6 mt-6 p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-3 text-emerald-800 text-xs font-medium animate-fadeIn">
+          <div role="status" aria-live="polite" className="mx-6 mt-6 p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-3 text-emerald-800 text-xs font-medium animate-fadeIn">
             <LuCircleCheck className="text-lg text-emerald-600 shrink-0" />
             <span>
-              Your leave request has been successfully submitted and forwarded to your Line Manager for review.
+              {t("Your leave request has been successfully submitted and forwarded to your Line Manager for review.")}
             </span>
           </div>
         )}
 
         {/* Error Alert Banner */}
         {errorMessage && (
-          <div className="mx-6 mt-6 p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-3 text-rose-800 text-xs font-medium animate-fadeIn">
+          <div role="alert" className="mx-6 mt-6 p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-3 text-rose-800 text-xs font-medium animate-fadeIn">
             <LuCircleAlert className="text-lg text-rose-600 shrink-0" />
-            <span>{errorMessage}</span>
+            <span>{t(errorMessage)}</span>
           </div>
         )}
 
@@ -361,27 +459,23 @@ export default function EmployeeLeaveRequestView() {
             role="alert"
             className="mx-6 mt-6 rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800"
           >
-            Unable to load your assigned shift schedule: {scheduleError} Leave requests are disabled until it is available.
+            {t("Unable to load your assigned shift schedule:")} {t(scheduleError)} {t("Leave requests are disabled until it is available.")}
           </div>
         ) : scheduleLoading ? (
           <p role="status" className="mx-6 mt-6 text-xs text-slate-500">
-            Loading your assigned shift schedule...
+            {t("Loading your assigned shift schedule...")}
           </p>
         ) : workSchedule ? (
           <p className="mx-6 mt-6 text-xs text-slate-500">
             {workSchedule.shiftTitle
-              ? `Shift: ${workSchedule.shiftTitle} · `
-              : "No shift assigned · "}
-            Weekly off: {getWeekdayName(workSchedule.offDay)}
+              ? `${t("Shift:")} ${workSchedule.shiftTitle} · `
+              : `${t("No shift assigned")} · `}
+            {t("Weekly off:")} {t(getWeekdayName(workSchedule.offDay))}
             {workSchedule.offDay === null
-              ? " (all dates count as working days)"
+              ? ` (${t("all dates count as working days")})`
               : ""}
           </p>
         ) : null}
-
-        <p className="mx-6 mt-3 rounded-lg border border-sky-100 bg-sky-50 px-3 py-2 text-xs text-sky-800">
-          Monthly limit: up to 6 working leave days. Pending and approved requests count toward this limit.
-        </p>
 
         <form onSubmit={handleSubmit}>
           {/* Main Grid: Left Form (7 cols) + Right Deduction Preview (5 cols) */}
@@ -390,27 +484,36 @@ export default function EmployeeLeaveRequestView() {
             <div className="lg:col-span-8 space-y-6">
               {/* Field 1: Leave Type */}
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-2">
-                  Leave type *
+                <label htmlFor="leave-type" className="block text-xs font-bold text-slate-900 mb-2">
+                  {t("Leave type")} *
                 </label>
                 <div className="relative">
                   <select
-                    value={leaveType}
-                    onChange={(e) => setLeaveType(e.target.value as LeaveType)}
+                    id="leave-type"
+                    value={leaveTypeId}
+                    onChange={(e) => setLeaveTypeId(e.target.value)}
                     className="w-full appearance-none bg-white border border-slate-200/90 rounded-xl px-4 py-2.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus:border-[#0084f4] transition shadow-2xs pr-10 cursor-pointer"
                     required
                   >
-                    <option value="">Select a leave type</option>
-                    <option value="Casual leave">
-                      Casual leave ({balance?.casualRemaining ?? "—"} days remaining)
-                    </option>
-                    <option value="Medical leave">
-                      Medical leave ({balance?.medicalRemaining ?? "—"} days remaining)
-                    </option>
-                    <option value="Earned leave">
-                      Earned leave ({balance?.earnedRemaining ?? "—"} days remaining)
-                    </option>
-                    <option value="Unpaid leave">Unpaid leave (Salary deduction)</option>
+                    <option value="">{t("Select a leave type")}</option>
+                    {(leavePolicy?.leaveTypes ?? [])
+                      .filter((type) => type.active)
+                      .map((type) => {
+                        const typeBalance = balance?.entries.find(
+                          (entry) => entry.leaveTypeId === type.id,
+                        );
+                        const balanceLabel =
+                          typeBalance?.remaining === null
+                            ? t("Unlimited")
+                            : typeBalance
+                              ? `${numberFormat.format(typeBalance.remaining ?? 0)} ${t("days remaining")}`
+                              : t(type.period === "yearly" ? "Per year" : "Per month");
+                        return (
+                          <option key={type.id} value={type.id}>
+                            {t(type.name)} · {t(type.isPaid ? "Paid" : "Unpaid")} · {balanceLabel}
+                          </option>
+                        );
+                      })}
                   </select>
                   <LuChevronDown className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm pointer-events-none" />
                 </div>
@@ -419,11 +522,12 @@ export default function EmployeeLeaveRequestView() {
               {/* Field 2: Dates Row (Start Date & End Date) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-slate-900 mb-2">
-                    Start date *
+                  <label htmlFor="leave-start-date" className="block text-xs font-bold text-slate-900 mb-2">
+                    {t("Start date")} *
                   </label>
                   <div className="relative">
                     <input
+                      id="leave-start-date"
                       type="date"
                       value={startDate}
                       onChange={(e) => {
@@ -439,11 +543,12 @@ export default function EmployeeLeaveRequestView() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-900 mb-2">
-                    End date *
+                  <label htmlFor="leave-end-date" className="block text-xs font-bold text-slate-900 mb-2">
+                    {t("End date")} *
                   </label>
                   <div className="relative">
                     <input
+                      id="leave-end-date"
                       type="date"
                       value={endDate}
                       min={startDate}
@@ -454,11 +559,23 @@ export default function EmployeeLeaveRequestView() {
                   </div>
                 </div>
               </div>
+              {selectedLeaveType && (
+                <p className="text-xs text-slate-500">
+                  {selectedLeaveType.noRequestRestrictions
+                    ? t("No request date conditions apply to this leave type.")
+                    : `${t("Minimum notice:")} ${selectedLeaveType.requestDaysBefore} ${t("days before")} · ${t("Past requests allowed for")} ${selectedLeaveType.requestDaysAfter} ${t("days after")}.`}
+                </p>
+              )}
+              {requestDateError && (
+                <p role="alert" className="text-xs text-rose-600">
+                  {t(requestDateError)}
+                </p>
+              )}
 
               {/* Field 3: Duration Type */}
               <div>
                 <label className="block text-xs font-bold text-slate-900 mb-2">
-                  Duration type *
+                  {t("Duration type")} *
                 </label>
                 <div className="grid grid-cols-3 gap-3">
                   {(["Full Day", "First Half", "Second Half"] as DurationType[]).map((type) => (
@@ -478,52 +595,54 @@ export default function EmployeeLeaveRequestView() {
                         onChange={() => setDurationType(type)}
                         className="text-[#0084f4] focus:ring-0 focus:ring-offset-0 cursor-pointer"
                       />
-                      <span>{type}</span>
+                      <span>{t(type)}</span>
                     </label>
                   ))}
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1.5 font-medium">
-                  Half-day leave is available for a single date only.
+                  {t("Half-day leave is available for a single date only.")}
                 </p>
                 {isInvalidHalfDayRange && (
                   <p role="alert" className="mt-2 text-xs text-rose-600">
-                    Choose the same start and end date for a half-day request.
+                    {t("Choose the same start and end date for a half-day request.")}
                   </p>
                 )}
               </div>
 
               {/* Field 4: Reason / Notes */}
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-2">
-                  Reason / Notes *
+                <label htmlFor="leave-reason" className="block text-xs font-bold text-slate-900 mb-2">
+                  {t("Reason / Notes")} *
                 </label>
                 <textarea
+                  id="leave-reason"
                   rows={4}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  placeholder="Briefly explain why you need leave."
+                  placeholder={t("Briefly explain why you need leave.")}
                   maxLength={500}
                   className="w-full bg-white border border-slate-200/90 rounded-xl p-3.5 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#0084f4] transition shadow-2xs resize-none"
                   required
                 />
                 <div className="flex items-center justify-between text-[11px] text-slate-400 mt-1 font-medium">
-                  <span>10–500 characters</span>
-                  <span>{reason.length} / 500</span>
+                  <span>{t("10–500 characters")}</span>
+                  <span>{numberFormat.format(reason.length)} / {numberFormat.format(500)}</span>
                 </div>
               </div>
 
               {/* Field 5: Attachment Dropzone */}
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <label className="block text-xs font-bold text-slate-900">
-                    Attachment
+                  <label htmlFor="leave-attachment" className="block text-xs font-bold text-slate-900">
+                    {t("Attachment")}
                   </label>
                   <span className="text-[11px] text-slate-400 font-medium">
-                    Optional unless medical evidence is required
+                    {t("File contents are not uploaded; only the filename is saved.")}
                   </span>
                 </div>
 
                 <input
+                  id="leave-attachment"
                   type="file"
                   ref={fileInputRef}
                   onChange={handleFileChange}
@@ -537,11 +656,12 @@ export default function EmployeeLeaveRequestView() {
                       <LuFileText className="text-base text-[#0084f4]" />
                       <span className="font-semibold">{attachment.name}</span>
                       <span className="text-slate-400 text-[11px]">
-                        ({(attachment.size / 1024).toFixed(0)} KB)
+                        ({numberFormat.format(Math.round(attachment.size / 1024))} KB)
                       </span>
                     </div>
                     <button
                       type="button"
+                      aria-label={t("Remove attachment")}
                       onClick={() => setAttachment(null)}
                       className="text-slate-400 hover:text-rose-600 p-1 rounded-md transition cursor-pointer"
                     >
@@ -549,22 +669,23 @@ export default function EmployeeLeaveRequestView() {
                     </button>
                   </div>
                 ) : (
-                  <div
+                  <button
+                    type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="border border-slate-200/90 hover:border-[#0084f4] rounded-xl p-5 text-center cursor-pointer transition bg-slate-50/40 hover:bg-sky-50/20 group flex items-center gap-4"
+                    className="w-full border border-slate-200/90 hover:border-[#0084f4] rounded-xl p-5 text-left cursor-pointer transition bg-slate-50/40 hover:bg-sky-50/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 group flex items-center gap-4"
                   >
                     <div className="w-10 h-10 rounded-xl border border-slate-200 bg-white flex items-center justify-center text-slate-500 group-hover:text-[#0084f4] shrink-0 transition">
                       <LuUpload className="text-lg" />
                     </div>
                     <div className="text-left">
                       <p className="text-xs font-semibold text-[#0084f4] hover:underline">
-                        Choose a file or drag it here
+                        {t("Choose a file")}
                       </p>
                       <p className="text-[11px] text-slate-400 mt-0.5">
-                        .pdf, .png, .jpeg · Up to 5 MB per file
+                        .pdf, .png, .jpeg · {t("Up to 5 MB per file")}
                       </p>
                     </div>
-                  </div>
+                  </button>
                 )}
               </div>
 
@@ -574,37 +695,39 @@ export default function EmployeeLeaveRequestView() {
               {/* Field 6: While you're away */}
               <div>
                 <h3 className="text-sm font-bold text-slate-900">
-                  While you’re away
+                  {t("While you’re away")}
                 </h3>
                 <p className="text-[11px] text-slate-400 mt-0.5 mb-4">
-                  Optional details to help your team stay in touch.
+                  {t("Optional details to help your team stay in touch.")}
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {/* Work Handover Peer */}
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      Work handover peer (optional)
+                    <label htmlFor="leave-handover-peer" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      {t("Work handover peer (optional)")}
                     </label>
                     <input
+                      id="leave-handover-peer"
                       type="text"
                       value={handoverPeer}
                       onChange={(event) => setHandoverPeer(event.target.value)}
-                      placeholder="Enter colleague name"
+                      placeholder={t("Enter colleague name")}
                       className="w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-xs text-slate-800 placeholder:text-slate-400 shadow-2xs focus:border-[#0084f4] focus:outline-none"
                     />
                   </div>
 
                   {/* Emergency Contact */}
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      Emergency contact (optional)
+                    <label htmlFor="leave-emergency-contact" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      {t("Emergency contact (optional)")}
                     </label>
                     <input
+                      id="leave-emergency-contact"
                       type="tel"
                       value={emergencyContact}
                       onChange={(e) => setEmergencyContact(e.target.value)}
-                      placeholder="Enter international phone number"
+                      placeholder={t("Enter international phone number")}
                       className="w-full bg-white border border-slate-200/90 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#0084f4] transition shadow-2xs"
                     />
                   </div>
@@ -617,55 +740,55 @@ export default function EmployeeLeaveRequestView() {
               <div className="bg-[#f8fafc] border border-slate-200/80 rounded-2xl p-5 space-y-4 sticky top-24">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">
-                    Deduction preview
+                    {t("Deduction preview")}
                   </h3>
                   <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                    Choose a leave type and dates to see how your balance changes.
+                    {t("Choose a leave type and dates to see how your balance changes.")}
                   </p>
                 </div>
 
                 <div className="border-t border-slate-200/80 pt-3 space-y-2.5 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Leave type</span>
+                    <span className="text-slate-500">{t("Leave type")}</span>
                     <span className="font-semibold text-slate-800">
-                      {leaveType || "—"}
+                      {selectedLeaveType ? t(selectedLeaveType.name) : "—"}
                     </span>
                   </div>
 
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Dates</span>
+                    <span className="text-slate-500">{t("Dates")}</span>
                     <span className="font-semibold text-slate-800 truncate max-w-[150px]">
-                      {startDate && endDate ? `${startDate} → ${endDate}` : "—"}
+                      {startDate && endDate ? `${formatDate(startDate)} → ${formatDate(endDate)}` : "—"}
                     </span>
                   </div>
 
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Duration</span>
+                    <span className="text-slate-500">{t("Duration")}</span>
                     <span className="font-semibold text-slate-800">
-                      {startDate && endDate ? durationType : "—"}
+                      {startDate && endDate ? t(durationType) : "—"}
                     </span>
                   </div>
                 </div>
 
                 <div className="border-t border-slate-200/80 pt-3 space-y-2.5 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Calculated Working Days</span>
+                    <span className="text-slate-500">{t("Calculated Working Days")}</span>
                     <span className="font-semibold text-slate-800">
-                      {calculation ? `${calculation.workingDaysCount} days` : "—"}
+                      {calculation ? `${numberFormat.format(calculation.workingDaysCount)} ${t("days")}` : "—"}
                     </span>
                   </div>
 
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Weekly off days</span>
+                    <span className="text-slate-500">{t("Weekly off days")}</span>
                     <span className="font-semibold text-slate-800">
-                      {calculation ? `${calculation.offDaysCount} days` : "—"}
+                      {calculation ? `${numberFormat.format(calculation.offDaysCount)} ${t("days")}` : "—"}
                     </span>
                   </div>
 
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Policy adjustments</span>
+                    <span className="text-slate-500">{t("Policy adjustments")}</span>
                     <span className="font-semibold text-slate-800">
-                      {calculation ? "None" : "—"}
+                      {calculation ? t("None") : "—"}
                     </span>
                   </div>
                 </div>
@@ -673,16 +796,20 @@ export default function EmployeeLeaveRequestView() {
                 <div className="border-t border-slate-200/80 pt-3 space-y-2.5 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="text-slate-700 font-bold">
-                      Total balance deduction
+                      {t(
+                        selectedLeaveType?.period === "unlimited"
+                          ? "Leave days requested"
+                          : "Total balance deduction",
+                      )}
                     </span>
                     <span className="font-bold text-slate-900 text-sm">
-                      {calculation ? `–${calculation.totalDeduction} days` : "—"}
+                      {calculation ? `–${numberFormat.format(calculation.totalDeduction)} ${t("days")}` : "—"}
                     </span>
                   </div>
 
                   <div className="flex items-center justify-between">
                     <span className="text-slate-700 font-bold">
-                      Balance after request
+                      {t("Balance after request")}
                     </span>
                     <span
                       className={`font-bold text-sm ${
@@ -695,8 +822,10 @@ export default function EmployeeLeaveRequestView() {
                     >
                       {calculation
                         ? calculation.isExceeded
-                          ? "Quota exceeded"
-                          : `${calculation.remainingAfter} days`
+                          ? t("Quota exceeded")
+                          : calculation.remainingAfter === null
+                            ? t("No balance limit")
+                            : `${numberFormat.format(calculation.remainingAfter)} ${t("days")}`
                         : "—"}
                     </span>
                   </div>
@@ -705,22 +834,22 @@ export default function EmployeeLeaveRequestView() {
                 {!calculation && (
                   <div className="flex items-center gap-2 text-xs text-slate-400 pt-2 border-t border-slate-200/60">
                     <LuCalendar className="text-sm shrink-0" />
-                    <span>Awaiting leave type and dates</span>
+                    <span>{t("Awaiting leave type and dates")}</span>
                   </div>
                 )}
                 {calculation?.totalDeduction === 0 && (
                   <p role="alert" className="pt-2 text-xs text-rose-600">
-                    The selected dates only include your shift&apos;s weekly off day.
+                    {t("The selected dates only include your shift's weekly off day.")}
                   </p>
                 )}
 
                 {/* What happens next box */}
                 <div className="border-t border-slate-200/80 pt-4">
                   <h4 className="text-xs font-bold text-slate-900">
-                    What happens next?
+                    {t("What happens next?")}
                   </h4>
                   <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                    Your request goes to your Line Manager for approval. Follow its progress in My requests.
+                    {t("Your request goes to your Line Manager for approval. Follow its progress in My requests.")}
                   </p>
                 </div>
               </div>
@@ -731,10 +860,10 @@ export default function EmployeeLeaveRequestView() {
           <div className="border-t border-slate-200/90 p-5 sm:px-7 bg-[#f8fafc] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <p className="text-xs sm:text-sm font-bold text-slate-900">
-                Complete the required fields to submit
+                {t("Complete the required fields to submit")}
               </p>
               <p className="text-xs text-slate-500 mt-0.5">
-                Review your dates and deduction before sending your request.
+                {t("Review your dates and deduction before sending your request.")}
               </p>
             </div>
 
@@ -747,7 +876,7 @@ export default function EmployeeLeaveRequestView() {
                   : "bg-slate-200 text-slate-500"
               }`}
             >
-              {isSubmitting ? "Submitting..." : "Submit request"}
+              {isSubmitting ? t("Submitting...") : t("Submit request")}
             </button>
           </div>
         </form>
@@ -756,12 +885,12 @@ export default function EmployeeLeaveRequestView() {
       {/* 4. My Requests / Leave History Modal */}
       {showHistoryModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-fadeIn">
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full p-6 shadow-xl space-y-5 animate-scaleUp">
+          <div role="dialog" aria-modal="true" aria-labelledby="leave-history-title" className="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full p-6 shadow-xl space-y-5 animate-scaleUp">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <LuClock className="text-[#0084f4] text-lg" />
-                <h3 className="text-base font-bold text-slate-900">
-                  My Leave Requests History
+                <h3 id="leave-history-title" className="text-base font-bold text-slate-900">
+                  {t("My Leave Requests History")}
                 </h3>
               </div>
               <button
@@ -770,6 +899,7 @@ export default function EmployeeLeaveRequestView() {
                 className="text-slate-400 hover:text-slate-700 p-1 rounded-lg hover:bg-slate-100 transition cursor-pointer"
               >
                 <LuX className="text-lg" />
+                <span className="sr-only">{t("Close dialog")}</span>
               </button>
             </div>
 
@@ -777,14 +907,19 @@ export default function EmployeeLeaveRequestView() {
               <div className="py-12 flex justify-center text-sky-500">
                 <span className="loading loading-spinner loading-md"></span>
               </div>
-            ) : historyError ? (
-              <p role="alert" className="py-8 text-center text-xs text-rose-600">{historyError}</p>
+            ) : historyError && myRequests.length === 0 ? (
+              <p role="alert" className="py-8 text-center text-xs text-rose-600">{t(historyError)}</p>
             ) : myRequests.length === 0 ? (
               <div className="py-12 text-center text-slate-400 text-xs">
-                No leave requests submitted yet.
+                {t("No leave requests submitted yet.")}
               </div>
             ) : (
               <div className="max-h-96 overflow-y-auto divide-y divide-slate-100 text-xs">
+                {historyError && (
+                  <p role="alert" className="py-2 text-center text-rose-600">
+                    {t(historyError)}
+                  </p>
+                )}
                 {myRequests.map((req) => (
                   <div
                     key={req._id}
@@ -793,9 +928,9 @@ export default function EmployeeLeaveRequestView() {
                     }`}
                   >
                     <div>
-                      <p className="font-bold text-slate-900">{req.leaveType}</p>
+                      <p className="font-bold text-slate-900">{t(req.leaveType)}</p>
                       <p className="text-slate-500 mt-0.5">
-                        {req.startDate} → {req.endDate} ({req.workingDays} working days · {req.durationType})
+                        {formatDate(req.startDate)} → {formatDate(req.endDate)} ({numberFormat.format(req.workingDays)} {t("working days")} · {t(req.durationType)})
                       </p>
                       <p className="text-slate-400 mt-0.5 italic truncate max-w-md">
                         &quot;{req.reason}&quot;
@@ -814,11 +949,21 @@ export default function EmployeeLeaveRequestView() {
                               : "bg-amber-50 text-amber-700 border border-amber-200"
                         }`}
                       >
-                        {req.status}
+                        {t(req.status)}
                       </span>
                     </div>
                   </div>
                 ))}
+                {historyHasMore && (
+                  <button
+                    type="button"
+                    disabled={isLoadingMoreHistory}
+                    onClick={() => void loadMoreHistory()}
+                    className="w-full py-3 text-center font-semibold text-sky-700 disabled:opacity-50"
+                  >
+                    {isLoadingMoreHistory ? t("Loading...") : t("Load more requests")}
+                  </button>
+                )}
               </div>
             )}
 
@@ -828,7 +973,7 @@ export default function EmployeeLeaveRequestView() {
                 onClick={() => setShowHistoryModal(false)}
                 className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
               >
-                Close
+                {t("Close")}
               </button>
             </div>
           </div>

@@ -14,15 +14,14 @@ export const connectMongoDB = async (): Promise<void> => {
 
   while (retries > 0) {
     try {
-      const conn = await mongoose.connect(mongoURI)
+      const conn = await mongoose.connect(mongoURI, {
+        maxPoolSize: envConfig.mongoMaxPoolSize
+      })
       console.log(`MongoDB Connected: ${conn.connection.host}`)
       return
-    } catch (error) {
+    } catch {
       retries--
-      console.error(
-        `Database connection failed. Retries remaining: ${retries}`,
-        error
-      )
+      console.error(`Database connection failed. Retries remaining: ${retries}.`)
 
       if (retries === 0) {
         console.error('Max connection retries reached. Exiting process.')

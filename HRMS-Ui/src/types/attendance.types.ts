@@ -42,6 +42,8 @@ export interface AttendanceRecord {
   isOvertime: boolean;
   isUndertime: boolean;
   differenceMinutes: number;
+  lateByMinutes?: number | null;
+  isLate?: boolean;
 
   lastSyncedAt: string;
   lastDeviceName?: string;

@@ -1,5 +1,5 @@
 import apiClient from "./api.client";
-import { RoleInterface } from "@/types/role.types";
+import { RoleInterface, RolePermissionCatalog } from "@/types/role.types";
 import { ApiResponse } from "@/types/api.types";
 
 export const roleService = {
@@ -8,13 +8,21 @@ export const roleService = {
       params: { page, limit },
     }),
 
+  getPermissions: () =>
+    apiClient.get<ApiResponse<RolePermissionCatalog>>("/roles/permissions"),
+
   getById: (id: string) =>
     apiClient.get<ApiResponse<RoleInterface>>(`/roles/${id}`),
 
   create: (data: { name: string; description?: string; permissions?: Record<string, boolean> }) =>
     apiClient.post<ApiResponse<RoleInterface>>("/roles", data),
 
-  update: (id: string, data: Partial<RoleInterface>) =>
+  update: (
+    id: string,
+    data: Partial<Omit<RoleInterface, "permissions">> & {
+      permissions?: Record<string, boolean>;
+    },
+  ) =>
     apiClient.put<ApiResponse<RoleInterface>>(`/roles/${id}`, data),
 
   delete: (id: string) =>

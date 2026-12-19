@@ -7,7 +7,7 @@ export interface AuthUser {
   name: string;
   email: string;
   image?: string | null;
-  role?: AppRole;
+  role?: string;
   mustChangePassword?: boolean;
   permissions?: Record<string, boolean>;
   createdAt?: string;

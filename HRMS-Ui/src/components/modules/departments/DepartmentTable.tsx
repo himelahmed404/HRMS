@@ -1,47 +1,48 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { departmentService } from "@/services/department.service";
 import employeeService from "@/services/employee.service";
 import apiClient from "@/services/api.client";
 import { ApiResponse } from "@/types/api.types";
-import { DepartmentInterface } from "@/types/department.types";
-import DataTable, { Column } from "@/components/common/DataTable";
-import Badge from "@/components/common/Badge";
+import {
+  DepartmentAssignInterface,
+  DepartmentInterface,
+} from "@/types/department.types";
+import { EmployeeRecord } from "@/types/employee.types";
+import DataTable, { Column } from "@/components/ui/DataTable";
+import SearchableSelect from "@/components/ui/SearchableSelect";
+import Badge from "@/components/ui/Badge";
 import Can from "@/components/guards/Can";
 import { FaPlus } from "react-icons/fa6";
+import { useLanguage } from "@/context/LanguageContext";
+import { useInfiniteData } from "@/hooks/useInfiniteData";
 
 export default function DepartmentTable() {
-  const [departments, setDepartments] = useState<DepartmentInterface[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-
-  const loadData = async () => {
-    setLoading(true);
-    setLoadError("");
-    try {
-      const res = await departmentService.getAll();
-      setDepartments(res?.data || []);
-    } catch (error) {
-      setDepartments([]);
-      setLoadError(error instanceof Error ? error.message : "Unable to load departments.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadData();
+  const { t, language } = useLanguage();
+  const locale = language === "bn" ? "bn-BD" : undefined;
+  const fetchDepartments = useCallback(async (page: number, limit: number) => {
+    const response = await departmentService.getAll(page, limit);
+    return response.data || [];
   }, []);
+  const {
+    data: departments,
+    loading,
+    loadingMore,
+    hasMore,
+    error: loadError,
+    reload: loadData,
+    loadMore,
+  } = useInfiniteData(fetchDepartments);
 
   const columns: Column<DepartmentInterface>[] = [
     {
-      header: "Code",
+      header: t("Code"),
       accessorKey: "dept_id",
       cell: (row) => <span className="font-mono font-bold text-sky-600">{row.dept_id}</span>,
     },
     {
-      header: "Department Name",
+      header: t("Department Name"),
       accessorKey: "name",
       cell: (row) => (
         <div>
@@ -51,16 +52,16 @@ export default function DepartmentTable() {
       ),
     },
     {
-      header: "Status",
+      header: t("Status"),
       accessorKey: "status",
       cell: (row) => <Badge status={row.status} />,
     },
     {
-      header: "Created Date",
-      cell: (row) => new Date(row.createdAt).toLocaleDateString(),
+      header: t("Created Date"),
+      cell: (row) => new Date(row.createdAt).toLocaleDateString(locale),
     },
     {
-      header: "Actions",
+      header: t("Actions"),
       cell: (row) => (
         <div className="flex items-center gap-2">
           <Can permission="updateDepartment">
@@ -69,7 +70,7 @@ export default function DepartmentTable() {
               onClick={() => openEditDepartment(row)}
               className="px-2.5 py-1 rounded-lg text-xs font-medium border border-slate-300 text-slate-700 hover:bg-slate-50"
             >
-              Edit
+              {t("Edit")}
             </button>
           </Can>
           <Can permission="deleteDepartment">
@@ -78,7 +79,7 @@ export default function DepartmentTable() {
               onClick={() => handleDeleteDepartment(row._id)}
               className="px-2.5 py-1 rounded-lg text-xs font-medium border border-red-200 text-red-600 hover:bg-red-50"
             >
-              Delete
+              {t("Delete")}
             </button>
           </Can>
         </div>
@@ -107,8 +108,7 @@ export default function DepartmentTable() {
 
   const handleDeleteDepartment = async (id: string) => {
     await departmentService.delete(id);
-    const res = await departmentService.getAll();
-    if (res.data) setDepartments(res.data);
+    await loadData();
   };
 
   const handleCreateDepartment = async (e: React.FormEvent) => {
@@ -116,7 +116,12 @@ export default function DepartmentTable() {
     setSubmitting(true);
     setFormError("");
     try {
-      const payload: any = {
+      const payload: {
+        name: string;
+        description: string;
+        dept_id?: string;
+        status: DepartmentInterface["status"];
+      } = {
         name: deptName.trim(),
         description: deptDesc.trim(),
         status: deptStatus,
@@ -135,11 +140,10 @@ export default function DepartmentTable() {
       setDeptStatus("active");
       setEditingDeptId(null);
       setIsModalOpen(false);
-      const res = await departmentService.getAll();
-      if (res.data) setDepartments(res.data);
-    } catch (err: any) {
+      await loadData();
+    } catch (error: unknown) {
       setFormError(
-        err?.response?.data?.message || err?.message || "Failed to save department."
+        error instanceof Error ? error.message : "Failed to save department.",
       );
     } finally {
       setSubmitting(false);
@@ -150,8 +154,8 @@ export default function DepartmentTable() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-xl font-bold text-slate-900">Departments</h2>
-          <p className="text-xs text-slate-500">Manage company organizational units & divisions</p>
+          <h2 className="text-xl font-bold text-slate-900">{t("Departments")}</h2>
+          <p className="text-xs text-slate-500">{t("Manage company organizational units & divisions")}</p>
         </div>
 
         <Can permission="createDepartment">
@@ -161,13 +165,23 @@ export default function DepartmentTable() {
             className="flex items-center gap-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-xs transition"
           >
             <FaPlus className="text-xs" />
-            Add Department
+            {t("Add Department")}
           </button>
         </Can>
       </div>
 
-      {loadError && <p role="alert" className="text-xs text-red-700">{loadError}</p>}
-      <DataTable columns={columns} data={departments} isLoading={loading} emptyMessage="No departments found." />
+      {loadError && <p role="alert" className="text-xs text-red-700">{t(loadError)}</p>}
+      <DataTable
+        columns={columns}
+        data={departments}
+        isLoading={loading}
+        emptyMessage={t("No departments found.")}
+        hasMore={hasMore}
+        isLoadingMore={loadingMore}
+        loadMoreError={loadError}
+        onLoadMore={loadMore}
+        onRetryLoadMore={loadMore}
+      />
 
       <DepartmentAssignmentsSection departments={departments} />
 
@@ -175,25 +189,25 @@ export default function DepartmentTable() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4">
             <h3 className="text-base font-bold text-slate-900">
-              {editingDeptId ? "Edit Department" : "Add Department"}
+              {editingDeptId ? t("Edit Department") : t("Add Department")}
             </h3>
             {formError && (
-              <p className="text-xs text-red-600 bg-red-50 px-3 py-2 rounded-lg">{formError}</p>
+              <p role="alert" className="text-xs text-red-600 bg-red-50 px-3 py-2 rounded-lg">{t(formError)}</p>
             )}
             <form onSubmit={handleCreateDepartment} className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Dept ID</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">{t("Dept ID")}</label>
                   <input
                     type="text"
                     value={deptId}
                     onChange={(e) => setDeptId(e.target.value)}
-                    placeholder="e.g. ENG-01"
+                    placeholder={t("e.g. ENG-01")}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 uppercase"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Status</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">{t("Status")}</label>
                   <select
                     value={deptStatus}
                     onChange={(e) =>
@@ -201,30 +215,30 @@ export default function DepartmentTable() {
                     }
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
                   >
-                    <option value="active">Active</option>
-                    <option value="inactive">Inactive</option>
-                    <option value="disabled">Disabled</option>
+                    <option value="active">{t("Active")}</option>
+                    <option value="inactive">{t("Inactive")}</option>
+                    <option value="disabled">{t("Disabled")}</option>
                   </select>
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Department Name</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{t("Department Name")}</label>
                 <input
                   type="text"
                   required
                   value={deptName}
                   onChange={(e) => setDeptName(e.target.value)}
-                  placeholder="e.g. Engineering"
+                  placeholder={t("e.g. Engineering")}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Description</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{t("Description")}</label>
                 <textarea
                   rows={2}
                   value={deptDesc}
                   onChange={(e) => setDeptDesc(e.target.value)}
-                  placeholder="Optional description"
+                  placeholder={t("Optional description")}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
                 />
               </div>
@@ -234,14 +248,14 @@ export default function DepartmentTable() {
                   onClick={() => setIsModalOpen(false)}
                   className="px-3 py-2 rounded-lg text-xs font-medium border border-slate-300 text-slate-700 hover:bg-slate-50"
                 >
-                  Cancel
+                  {t("Cancel")}
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
                   className="px-4 py-2 rounded-lg text-xs font-semibold bg-sky-600 text-white hover:bg-sky-700 disabled:opacity-50"
                 >
-                  {submitting ? "Adding..." : "Add Department"}
+                  {submitting ? t("Adding...") : t("Add Department")}
                 </button>
               </div>
             </form>
@@ -257,8 +271,9 @@ function DepartmentAssignmentsSection({
 }: {
   departments: DepartmentInterface[];
 }) {
-  const [assignments, setAssignments] = useState<any[]>([]);
-  const [employees, setEmployees] = useState<any[]>([]);
+  const { t } = useLanguage();
+  const [assignments, setAssignments] = useState<DepartmentAssignInterface[]>([]);
+  const [employees, setEmployees] = useState<EmployeeRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [isAssignOpen, setIsAssignOpen] = useState(false);
   const [editingAssignId, setEditingAssignId] = useState<string | null>(null);
@@ -271,25 +286,23 @@ function DepartmentAssignmentsSection({
     setLoading(true);
     try {
       const [assignRes, empRes] = await Promise.all([
-        apiClient.get<ApiResponse<any[]>>("/department-assign").catch(() => ({ data: [] })),
+        apiClient.get<ApiResponse<DepartmentAssignInterface[]>>("/department-assign"),
         employeeService.getAll(),
       ]);
       setAssignments(assignRes.data || []);
-      const empList = (empRes.data || []) as any[];
-      setEmployees(empList);
-      if (empList.length > 0 && !selectedUser) {
-        setSelectedUser(empList[0]._id);
-      }
-      if (departments.length > 0 && !selectedDept) {
-        setSelectedDept(departments[0]._id);
-      }
+      setEmployees(empRes.data || []);
+      setError("");
+    } catch (loadError: unknown) {
+      setError(
+        loadError instanceof Error ? loadError.message : "Unable to load department assignments."
+      );
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadAssignments();
+    void Promise.resolve().then(loadAssignments);
   }, [departments.length]);
 
   const handleAssign = async (e: React.FormEvent) => {
@@ -310,36 +323,45 @@ function DepartmentAssignmentsSection({
       setEditingAssignId(null);
       setIsAssignOpen(false);
       await loadAssignments();
-    } catch (err: any) {
+    } catch (error: unknown) {
       setError(
-        err?.response?.data?.message || err?.message || "Failed to assign department."
+        error instanceof Error ? error.message : "Failed to assign department.",
       );
     } finally {
       setSubmitting(false);
     }
   };
 
-  const assignColumns: Column<any>[] = [
+  const assignColumns: Column<DepartmentAssignInterface>[] = [
     {
-      header: "Employee",
+      header: t("Employee"),
       cell: (row) => {
-        const u = row.userId || row.user || {};
-        return <span className="font-medium text-slate-900">{u.name || u.email || "Employee"}</span>;
+        const employee = typeof row.user === "string" ? null : row.user;
+        const name =
+          typeof row.user === "string"
+            ? row.user
+            : employee?.name || employee?.email;
+        return <span className="font-medium text-slate-900">{name || t("Employee")}</span>;
       },
     },
     {
-      header: "Department",
+      header: t("Department"),
       cell: (row) => {
-        const d = row.departmentId || row.department || {};
-        return <span className="text-slate-700">{d.name || "Department"}</span>;
+        const department =
+          typeof row.department === "string" ? null : row.department;
+        const name =
+          typeof row.department === "string"
+            ? row.department
+            : department?.name;
+        return <span className="text-slate-700">{name || t("Department")}</span>;
       },
     },
     {
-      header: "Status",
+      header: t("Status"),
       cell: (row) => <Badge status={row.status || "active"} />,
     },
     {
-      header: "Actions",
+      header: t("Actions"),
       cell: (row) => (
         <div className="flex items-center gap-2">
           <Can permission="updateDepartment">
@@ -347,16 +369,20 @@ function DepartmentAssignmentsSection({
               type="button"
               onClick={() => {
                 setEditingAssignId(row._id);
-                const d = row.departmentId || row.department || {};
-                const u = row.userId || row.user || {};
-                setSelectedDept(d._id || row.dept_id || "");
-                setSelectedUser(u._id || row.userId || "");
+                setSelectedDept(
+                  typeof row.department === "string"
+                    ? row.department
+                    : row.department._id || row.dept_id || "",
+                );
+                setSelectedUser(
+                  typeof row.user === "string" ? row.user : row.user._id,
+                );
                 setError("");
                 setIsAssignOpen(true);
               }}
               className="px-2.5 py-1 rounded-lg text-xs font-medium border border-slate-300 text-slate-700 hover:bg-slate-50"
             >
-              Edit
+              {t("Edit")}
             </button>
           </Can>
           <Can permission="updateDepartment">
@@ -368,7 +394,7 @@ function DepartmentAssignmentsSection({
               }}
               className="px-2.5 py-1 rounded-lg text-xs font-medium border border-red-200 text-red-600 hover:bg-red-50"
             >
-              Remove
+              {t("Remove")}
             </button>
           </Can>
         </div>
@@ -380,8 +406,8 @@ function DepartmentAssignmentsSection({
     <div className="space-y-4 pt-6 border-t border-slate-200">
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="text-lg font-bold text-slate-900">Department Assignments</h3>
-          <p className="text-xs text-slate-500">Assign employees to departments</p>
+          <h3 className="text-lg font-bold text-slate-900">{t("Department Assignments")}</h3>
+          <p className="text-xs text-slate-500">{t("Assign employees to departments")}</p>
         </div>
 
         <Can permission="updateDepartment">
@@ -390,13 +416,14 @@ function DepartmentAssignmentsSection({
             onClick={() => {
               setEditingAssignId(null);
               setError("");
-              if (departments.length > 0 && !selectedDept) setSelectedDept(departments[0]._id);
+              setSelectedDept("");
+              setSelectedUser("");
               setIsAssignOpen(true);
             }}
             className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-xs transition"
           >
             <FaPlus className="text-xs" />
-            Assign Department
+            {t("Assign Department")}
           </button>
         </Can>
       </div>
@@ -405,48 +432,47 @@ function DepartmentAssignmentsSection({
         columns={assignColumns}
         data={assignments}
         isLoading={loading}
-        emptyMessage="No department assignments found."
+        emptyMessage={t("No department assignments found.")}
       />
+      {error && !isAssignOpen && <p role="alert" className="text-xs text-red-700">{t(error)}</p>}
 
       {isAssignOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4">
             <h3 className="text-base font-bold text-slate-900">
-              {editingAssignId ? "Edit Department Assignment" : "Assign Department to User"}
+              {editingAssignId ? t("Edit Department Assignment") : t("Assign Department to User")}
             </h3>
             {error && (
-              <p className="text-xs text-red-600 bg-red-50 px-3 py-2 rounded-lg">{error}</p>
+              <p role="alert" className="text-xs text-red-600 bg-red-50 px-3 py-2 rounded-lg">{t(error)}</p>
             )}
             <form onSubmit={handleAssign} className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Employee</label>
-                <select
+                <label className="block text-xs font-medium text-slate-700 mb-1">{t("Employee")}</label>
+                <SearchableSelect
                   required
                   value={selectedUser}
-                  onChange={(e) => setSelectedUser(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
-                >
-                  {employees.map((emp) => (
-                    <option key={emp._id} value={emp._id}>
-                      {emp.name || emp.email || emp._id}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSelectedUser}
+                  placeholder={t("Search employee")}
+                  options={employees.map((employee) => ({
+                    value: employee._id,
+                    label: employee.name || employee.email || employee._id,
+                    searchText: employee.email,
+                  }))}
+                />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Department</label>
-                <select
+                <label className="block text-xs font-medium text-slate-700 mb-1">{t("Department")}</label>
+                <SearchableSelect
                   required
                   value={selectedDept}
-                  onChange={(e) => setSelectedDept(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
-                >
-                  {departments.map((d) => (
-                    <option key={d._id} value={d._id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSelectedDept}
+                  placeholder={t("Search department")}
+                  options={departments.map((department) => ({
+                    value: department._id,
+                    label: department.name,
+                    searchText: department.description,
+                  }))}
+                />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
@@ -454,7 +480,7 @@ function DepartmentAssignmentsSection({
                   onClick={() => setIsAssignOpen(false)}
                   className="px-3 py-2 rounded-lg text-xs font-medium border border-slate-300 text-slate-700 hover:bg-slate-50"
                 >
-                  Cancel
+                  {t("Cancel")}
                 </button>
                 <button
                   type="submit"

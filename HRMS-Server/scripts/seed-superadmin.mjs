@@ -6,7 +6,7 @@ import { betterAuth } from 'better-auth';
 import { mongodbAdapter } from '@better-auth/mongo-adapter';
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
-dotenv.config({ path: resolve(scriptDir, '../.env') });
+dotenv.config({ path: resolve(scriptDir, '../../.env') });
 
 const adminPermissions = [
   'readEmployeeList', 'readEmployee', 'createEmployee', 'updateEmployee', 'deleteEmployee',

@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { MongoClient, ObjectId } from 'mongodb';
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
-dotenv.config({ path: resolve(scriptDir, '../.env') });
+dotenv.config({ path: resolve(scriptDir, '../../.env') });
 
 const allPermissions = [
   'readEmployeeList', 'readEmployee', 'createEmployee', 'updateEmployee', 'deleteEmployee',

@@ -54,6 +54,15 @@ export interface EmployeeActivityData {
       rejected: number;
       approvedDays: number;
       balance: {
+        entries: Array<{
+          leaveTypeId: string;
+          name: string;
+          isPaid: boolean;
+          period: "yearly" | "monthly" | "unlimited";
+          periodKey: string | null;
+          total: number | null;
+          remaining: number | null;
+        }>;
         casualRemaining: number;
         casualTotal: number;
         medicalRemaining: number;
@@ -115,5 +124,6 @@ export interface EmployeeFilterParams extends Record<string, string | number | b
   role?: string;
   status?: string;
   dept_id?: string;
+  shiftId?: string;
 }
 

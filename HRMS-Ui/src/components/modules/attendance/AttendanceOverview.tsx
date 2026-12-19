@@ -3,6 +3,7 @@
 import { useAuth } from "@/hooks/useAuth";
 import AttendanceView from "./AttendanceView";
 import HRAttendanceView from "./HRAttendanceView";
+import LiveAttendanceClock from "./LiveAttendanceClock";
 
 export default function AttendanceOverview() {
   const { role, isEmployee, loading } = useAuth();
@@ -21,5 +22,10 @@ export default function AttendanceOverview() {
   }
 
   // HR and Admin view organizational attendance roster & hardware devices
-  return <HRAttendanceView />;
+  return (
+    <>
+      <LiveAttendanceClock />
+      <HRAttendanceView />
+    </>
+  );
 }

@@ -1,0 +1,14 @@
+.git
+.gitignore
+.env
+.env.*
+**/.env
+**/.env.*
+node_modules
+**/node_modules
+HRMS-Ui/.next
+HRMS-Ui/out
+HRMS-Server/dist
+coverage
+**/*.log
+docker/README.md

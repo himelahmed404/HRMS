@@ -1,0 +1,50 @@
+services:
+  - type: web
+    name: hrms-api
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter hrms-server build
+    startCommand: pnpm --filter hrms-server start
+    healthCheckPath: /api/health
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: NODE_ENV
+        value: production
+      - key: PRODUCTION
+        value: "true"
+      - key: ALLOW_ORIGIN
+        value: https://hrms-ui.onrender.com
+      - key: LOG_LEVEL
+        value: info
+      - key: TIMEZONE
+        value: Asia/Dhaka
+      - key: TRUST_PROXY
+        value: "1"
+      - key: MONGO_MAX_POOL_SIZE
+        value: "10"
+      - key: MONGO_URI
+        sync: false
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      - key: BETTER_AUTH_URL
+        value: https://hrms-api.onrender.com
+      - key: BOOTSTRAP_TOKEN
+        generateValue: true
+
+  - type: web
+    name: hrms-ui
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter hrms-ui build
+    startCommand: pnpm --filter hrms-ui start
+    healthCheckPath: /login
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: NODE_ENV
+        value: production
+      - key: NEXT_PUBLIC_API_URL
+        value: https://hrms-api.onrender.com

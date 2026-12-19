@@ -2,36 +2,66 @@
 
 import React, { useEffect, useState } from "react";
 import apiClient from "@/services/api.client";
+import { useLanguage } from "@/context/LanguageContext";
+import Modal from "@/components/ui/Modal";
 
-export default function LiveAttendanceClock() {
+interface LiveAttendanceClockProps {
+  attendanceDate?: string;
+  isLate?: boolean;
+  lateByMinutes?: number | null;
+}
+
+function getLocalDateKey(date: Date) {
+  const dateParts = new Intl.DateTimeFormat("en-CA", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const dateValues = Object.fromEntries(dateParts.map((part) => [part.type, part.value]));
+  return `${dateValues.year}-${dateValues.month}-${dateValues.day}`;
+}
+
+export default function LiveAttendanceClock({
+  attendanceDate,
+  isLate = false,
+  lateByMinutes,
+}: LiveAttendanceClockProps) {
+  const { t, language } = useLanguage();
+  const numberLocale = language === "bn" ? "bn-BD" : undefined;
   const [now, setNow] = useState<Date | null>(null);
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState(false);
   const [isCorrectionOpen, setIsCorrectionOpen] = useState(false);
-  const [corrDate, setCorrDate] = useState(new Date().toISOString().slice(0, 10));
+  const [corrDate, setCorrDate] = useState(() => getLocalDateKey(new Date()));
   const [corrCheckIn, setCorrCheckIn] = useState("09:00");
   const [corrCheckOut, setCorrCheckOut] = useState("17:00");
   const [corrReason, setCorrReason] = useState("");
 
   useEffect(() => {
-    setNow(new Date());
+    const initialTimer = setTimeout(() => setNow(new Date()), 0);
     const timer = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(timer);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(timer);
+    };
   }, []);
 
   const handlePunch = async (punchType: "CHECK_IN" | "CHECK_OUT") => {
     setBusy(true);
     setStatusMsg(null);
+    setStatusError(false);
     try {
       await apiClient.post("/attendance/live-punch", { punchType });
       window.dispatchEvent(new Event("attendance-updated"));
       setStatusMsg(
         punchType === "CHECK_IN"
-          ? "Checked in successfully."
-          : "Checked out successfully."
+          ? t("Checked in successfully.")
+          : t("Checked out successfully.")
       );
     } catch {
-      setStatusMsg("Failed to record punch.");
+      setStatusMsg(t("Failed to record punch."));
+      setStatusError(true);
     } finally {
       setBusy(false);
     }
@@ -41,6 +71,7 @@ export default function LiveAttendanceClock() {
     e.preventDefault();
     setBusy(true);
     setStatusMsg(null);
+    setStatusError(false);
     try {
       await apiClient.post("/attendance/correction-request", {
         date: corrDate,
@@ -50,19 +81,19 @@ export default function LiveAttendanceClock() {
       });
       setIsCorrectionOpen(false);
       setCorrReason("");
-      window.dispatchEvent(new Event("attendance-updated"));
-      setStatusMsg("Time correction request submitted.");
+      setStatusMsg(t("Time correction request submitted."));
     } catch {
-      setStatusMsg("Failed to submit time correction request.");
+      setStatusMsg(t("Failed to submit time correction request."));
+      setStatusError(true);
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 p-5 mb-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+    <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
       <div>
-        <p className="text-xs font-medium text-slate-500 uppercase">Live Date & Time</p>
+        <p className="text-xs font-medium text-slate-500 uppercase">{t("Live Date & Time")}</p>
         <p className="text-2xl font-bold font-mono text-slate-900">
           {now ? now.toLocaleTimeString() : "--:--:--"}
         </p>
@@ -76,29 +107,47 @@ export default function LiveAttendanceClock() {
               })
             : ""}
         </p>
-        {statusMsg && <p className="text-xs text-emerald-600 mt-1">{statusMsg}</p>}
+        {isLate && lateByMinutes !== undefined && lateByMinutes !== null && (
+          <p className="mt-2 text-sm font-semibold text-amber-700" role="status">
+            {t("Late by")} {new Intl.NumberFormat(numberLocale).format(lateByMinutes)} {t("minutes")}
+          </p>
+        )}
+        {statusMsg && (
+          <p
+            role={statusError ? "alert" : "status"}
+            aria-live="polite"
+            className={`mt-1 text-xs ${statusError ? "text-rose-600" : "text-emerald-600"}`}
+          >
+            {statusMsg}
+          </p>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setIsCorrectionOpen(true)}
-          className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-semibold"
-        >
-          Request Time Correction
-        </button>
+        {isLate && (
+          <button
+            type="button"
+            onClick={() => {
+              setCorrDate(attendanceDate || getLocalDateKey(new Date()));
+              setIsCorrectionOpen(true);
+            }}
+            className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-semibold"
+          >
+            {t("Request Time Correction")}
+          </button>
+        )}
       </div>
 
-      {isCorrectionOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4">
-            <h3 className="text-base font-bold text-slate-900">
-              Time Correction Request
-            </h3>
+      <Modal
+        isOpen={isCorrectionOpen}
+        onClose={() => setIsCorrectionOpen(false)}
+        title={t("Time Correction Request")}
+        maxWidth="md"
+      >
             <form onSubmit={handleCorrectionSubmit} className="space-y-3">
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Date
+                  {t("Date")}
                 </label>
                 <input
                   type="date"
@@ -111,7 +160,7 @@ export default function LiveAttendanceClock() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Check In
+                    {t("Check In")}
                   </label>
                   <input
                     type="time"
@@ -122,7 +171,7 @@ export default function LiveAttendanceClock() {
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Check Out
+                    {t("Check Out")}
                   </label>
                   <input
                     type="time"
@@ -134,11 +183,12 @@ export default function LiveAttendanceClock() {
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Reason
+                  {t("Reason")}
                 </label>
                 <textarea
                   rows={2}
                   required
+                  maxLength={1000}
                   value={corrReason}
                   onChange={(e) => setCorrReason(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
@@ -150,20 +200,18 @@ export default function LiveAttendanceClock() {
                   onClick={() => setIsCorrectionOpen(false)}
                   className="px-3 py-2 rounded-lg text-xs font-medium border border-slate-300 text-slate-700 hover:bg-slate-50"
                 >
-                  Cancel
+                  {t("Cancel")}
                 </button>
                 <button
                   type="submit"
                   disabled={busy}
                   className="px-4 py-2 rounded-lg text-xs font-semibold bg-sky-600 text-white hover:bg-sky-700 disabled:opacity-50"
                 >
-                  {busy ? "Submitting..." : "Submit Request"}
+                  {busy ? t("Submitting...") : t("Submit Request")}
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
     </div>
   );
 }

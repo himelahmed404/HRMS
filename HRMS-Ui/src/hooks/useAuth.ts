@@ -1,72 +1,53 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { getSession } from "@/lib/auth";
-import { AuthUser, AppRole, SYSTEM_ROLES } from "@/types/auth.types";
-import { roleService } from "@/services/role.service";
+import { getMe } from "@/lib/auth";
+import { AuthUser } from "@/types/auth.types";
 
 /**
  * Normalizes any role string to strictly one of the 3 system roles:
  * "Admin" | "HR" | "Employee"
  */
-export function normalizeRole(role?: string | null): AppRole {
+export function normalizeRole(role?: string | null): string {
   if (!role) return "Employee";
   const clean = role.trim().toLowerCase();
   if (clean === "admin" || clean === "super admin" || clean === "superadmin") return "Admin";
   if (clean === "hr" || clean === "hrmanager" || clean === "hr manager") return "HR";
   if (clean === "employee" || clean === "employe" || clean === "staff") return "Employee";
-  return "Employee";
+  return role.trim();
 }
 
 export function useAuth() {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [roleName, setRoleName] = useState<AppRole>("Employee");
+  const [roleName, setRoleName] = useState("Employee");
   const [permissions, setPermissions] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
 
   const fetchUser = useCallback(async () => {
     try {
-      const session = await getSession();
+      const session = await getMe();
       if (session?.user) {
         const rawRole = (session.user.role || "Employee").toString().trim();
-
-        // If the role is directly one of the 3 system roles or needs normalization
-        if (!/^[0-9a-fA-F]{24}$/.test(rawRole)) {
-          const resolvedRole = normalizeRole(rawRole);
-          setRoleName(resolvedRole);
-          setUser({ ...session.user, role: resolvedRole });
-        } else {
-          // If role is a MongoDB ObjectId, look up the role definition
-          try {
-            const roleRes = await roleService.getById(rawRole);
-            if (roleRes?.data) {
-              const resolvedRole = normalizeRole(roleRes.data.name);
-              setRoleName(resolvedRole);
-              setPermissions(roleRes.data.permissions || {});
-              setUser({ ...session.user, role: resolvedRole });
-            } else {
-              setRoleName("Employee");
-              setUser({ ...session.user, role: "Employee" });
-            }
-          } catch {
-            setRoleName("Employee");
-            setUser({ ...session.user, role: "Employee" });
-          }
-        }
+        const resolvedRole = normalizeRole(rawRole);
+        setRoleName(resolvedRole);
+        setPermissions(session.user.permissions || {});
+        setUser({ ...session.user, role: resolvedRole });
       } else {
         setUser(null);
         setRoleName("Employee");
+        setPermissions({});
       }
     } catch {
       setUser(null);
       setRoleName("Employee");
+      setPermissions({});
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchUser();
+    void Promise.resolve().then(fetchUser);
   }, [fetchUser]);
 
   const isAdmin = roleName === "Admin";

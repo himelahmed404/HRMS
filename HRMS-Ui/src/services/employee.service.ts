@@ -6,7 +6,6 @@ import {
   UpdateEmployeeInput,
   EmployeeFilterParams
 } from "@/types/employee.types";
-
 export const employeeService = {
   getAll: (params?: EmployeeFilterParams) =>
     apiClient.get<ApiResponse<EmployeeRecord[]>>("/employees", { params }),

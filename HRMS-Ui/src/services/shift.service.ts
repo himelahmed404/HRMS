@@ -3,8 +3,10 @@ import { ShiftInterface } from "@/types/shift.types";
 import { ApiResponse } from "@/types/api.types";
 
 export const shiftService = {
-  getAll: () =>
-    apiClient.get<ApiResponse<ShiftInterface[]>>("/shifts"),
+  getAll: (page = 1, limit = 50) =>
+    apiClient.get<ApiResponse<ShiftInterface[]>>("/shifts", {
+      params: { page, limit },
+    }),
 
   getById: (id: string) =>
     apiClient.get<ApiResponse<ShiftInterface>>(`/shifts/${id}`),

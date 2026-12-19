@@ -16,20 +16,21 @@ import { globalSearchService } from "@/services/globalSearch.service";
 import type { GlobalSearchResult } from "@/services/globalSearch.service";
 import {
   LuSearch,
-  LuBell,
   LuChevronDown,
   LuUser,
   LuSettings,
   LuLogOut,
+  LuMenu,
 } from "react-icons/lu";
+import { useLanguage } from "@/context/LanguageContext";
 
 export default function Topbar() {
+  const { t } = useLanguage();
   const { user, role, refresh } = useAuth();
   const router = useRouter();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [recordResults, setRecordResults] = useState<GlobalSearchResult[]>([]);
   const [isSearchLoading, setIsSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState("");
@@ -39,7 +40,6 @@ export default function Topbar() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const notifRef = useRef<HTMLDivElement>(null);
 
   // Keyboard shortcut: Ctrl + K (or Cmd + K) to focus search
   useEffect(() => {
@@ -59,9 +59,6 @@ export default function Topbar() {
     const handleClickOutside = (e: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
         setIsDropdownOpen(false);
-      }
-      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
-        setIsNotifOpen(false);
       }
       if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
         setIsSearchOpen(false);
@@ -89,7 +86,7 @@ export default function Topbar() {
         })
         .catch((error: unknown) => {
           if (active) {
-            setSearchError(error instanceof Error ? error.message : "Search is unavailable.");
+            setSearchError(error instanceof Error ? t(error.message) : t("Search is unavailable."));
           }
         })
         .finally(() => {
@@ -141,8 +138,8 @@ export default function Topbar() {
         .map((item) => ({
           id: item.href,
           type: "page",
-          title: item.title,
-          description: "Go to page",
+          title: t(item.title),
+          description: t("Go to page"),
           href: item.href,
         }))
     : [];
@@ -179,14 +176,23 @@ export default function Topbar() {
           role="alert"
           className="flex items-center justify-center gap-2 bg-amber-50 px-4 py-2 text-center text-sm text-amber-800"
         >
-          <span>Please change your password to secure your account.</span>
+          <span>{t("Please change your password to secure your account.")}</span>
           <Link href="/profile#change-password" className="font-semibold underline">
-            Update password
+            {t("Update password")}
           </Link>
         </div>
       )}
-      <header className="h-16 bg-[#f4f6fa] border-b border-slate-200/90 px-6 flex items-center justify-between sticky top-0 z-50 select-none">
+      <header className="h-16 bg-[#f4f6fa] border-b border-slate-200/90 px-6 flex items-center justify-between sticky top-0 z-50">
       {/* Left: Brand Logo & Title */}
+      <div className="flex items-center gap-3">
+      <button
+        type="button"
+        aria-label={t("Toggle navigation")}
+        className="md:hidden rounded-lg p-2 text-slate-700 hover:bg-slate-200"
+        onClick={() => window.dispatchEvent(new Event("hrms-toggle-sidebar"))}
+      >
+        <LuMenu aria-hidden="true" />
+      </button>
       <Link href="/dashboard" className="flex items-center gap-3 group">
         <div className="relative w-8 h-8 rounded-lg overflow-hidden shrink-0 shadow-2xs group-hover:opacity-95 transition">
           <Image
@@ -201,17 +207,23 @@ export default function Topbar() {
           EuitSols
         </span>
       </Link>
+      </div>
 
-      {/* Right: Search, Notification Bell & User Profile */}
+      {/* Right: Search & User Profile */}
       <div className="flex items-center gap-3.5">
         {/* Search Input Bar */}
         <div ref={searchContainerRef} className="relative hidden sm:flex items-center">
-          <div className="flex items-center gap-2.5 bg-white border border-slate-200/90 rounded-xl px-3.5 py-1.5 shadow-2xs hover:border-slate-300 focus-within:border-sky-500 focus-within:ring-2 focus-within:ring-sky-500/10 transition w-60 md:w-72">
+          <div className="flex min-w-0 items-center gap-2.5 bg-white border border-slate-200/90 rounded-xl px-3.5 py-1.5 shadow-2xs hover:border-slate-300 focus-within:border-sky-500 focus-within:ring-2 focus-within:ring-sky-500/10 transition w-60 md:w-72">
             <LuSearch className="text-slate-400 text-base shrink-0" />
             <input
               ref={searchInputRef}
-              type="text"
-              placeholder="Search"
+              type="search"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="search"
+              placeholder={t("Search")}
+              aria-label={t("Search")}
               value={searchQuery}
               role="combobox"
               aria-autocomplete="list"
@@ -228,7 +240,7 @@ export default function Topbar() {
                 setActiveSearchIndex(0);
                 setIsSearchOpen(true);
               }}
-              className="bg-transparent text-sm text-slate-700 placeholder:text-slate-400 focus:outline-hidden w-full"
+              className="min-w-0 flex-1 select-text bg-transparent text-sm text-slate-700 placeholder:text-slate-400 focus:outline-none"
             />
             <kbd className="hidden md:inline-flex items-center text-[11px] font-semibold text-slate-500 bg-slate-100 border border-slate-200/80 px-1.5 py-0.5 rounded shadow-2xs">
               Ctrl + K
@@ -241,11 +253,11 @@ export default function Topbar() {
               className="absolute right-0 top-full z-[60] mt-2 max-h-96 w-[min(24rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl"
             >
               {searchQuery.trim().length < 2 ? (
-                <p className="px-3 py-2 text-xs text-slate-500">Type at least 2 characters to search.</p>
+                <p className="px-3 py-2 text-xs text-slate-500">{t("Type at least 2 characters to search.")}</p>
               ) : (
                 <>
                   {isSearchLoading && (
-                    <p className="px-3 py-2 text-xs text-slate-500">Searching records...</p>
+                    <p className="px-3 py-2 text-xs text-slate-500">{t("Searching records...")}</p>
                   )}
                   {searchError && (
                     <p role="alert" className="px-3 py-2 text-xs text-rose-600">{searchError}</p>
@@ -276,39 +288,10 @@ export default function Topbar() {
                     </button>
                   ))}
                   {!isSearchLoading && !searchResults.length && !searchError && (
-                    <p className="px-3 py-3 text-xs text-slate-500">No matching records or pages.</p>
+                    <p className="px-3 py-3 text-xs text-slate-500">{t("No matching records or pages.")}</p>
                   )}
                 </>
               )}
-            </div>
-          )}
-        </div>
-
-        {/* Notifications Button */}
-        <div className="relative" ref={notifRef}>
-          <button
-            onClick={() => setIsNotifOpen(!isNotifOpen)}
-            className="w-10 h-10 flex items-center justify-center bg-white border border-slate-200/90 rounded-xl hover:bg-slate-50 text-slate-600 transition shadow-2xs relative"
-            title="Notifications"
-          >
-            <LuBell className="text-lg" />
-            <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-sky-500"></span>
-          </button>
-
-          {/* Notifications Flyout */}
-          {isNotifOpen && (
-            <div className="absolute right-0 mt-2 w-72 bg-white border border-slate-200 rounded-2xl shadow-xl p-4 z-50 animate-fade">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                  Notifications
-                </h4>
-                <span className="text-[10px] text-sky-600 font-semibold cursor-pointer hover:underline">
-                  Mark all read
-                </span>
-              </div>
-              <div className="py-6 text-center text-xs text-slate-400">
-                No new notifications
-              </div>
             </div>
           )}
         </div>
@@ -317,6 +300,10 @@ export default function Topbar() {
         <div className="relative" ref={dropdownRef}>
           <button
             onClick={() => setIsDropdownOpen(!isDropdownOpen)}
+            type="button"
+            aria-label={t("User menu")}
+            aria-expanded={isDropdownOpen}
+            aria-haspopup="true"
             className="flex items-center gap-3 bg-white border border-slate-200/90 rounded-xl px-3 py-1.5 hover:bg-slate-50 transition shadow-2xs cursor-pointer text-left"
           >
             <div className="w-8 h-8 rounded-full bg-sky-50 text-sky-600 font-bold text-xs flex items-center justify-center border border-sky-100 shrink-0">
@@ -356,7 +343,7 @@ export default function Topbar() {
                   className="flex items-center gap-2.5 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 transition"
                 >
                   <LuUser className="text-slate-400 text-sm" />
-                  My Profile
+                  {t("My Profile")}
                 </Link>
                 <Link
                   href="/settings"
@@ -364,7 +351,7 @@ export default function Topbar() {
                   className="flex items-center gap-2.5 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 transition"
                 >
                   <LuSettings className="text-slate-400 text-sm" />
-                  Account Settings
+                  {t("Account Settings")}
                 </Link>
               </div>
 
@@ -375,7 +362,7 @@ export default function Topbar() {
                 className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50/70 transition text-left"
               >
                 <LuLogOut className="text-rose-500 text-sm" />
-                Log out
+                {t("Log out")}
               </button>
             </div>
           )}

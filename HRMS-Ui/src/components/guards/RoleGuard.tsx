@@ -15,7 +15,7 @@ export default function RoleGuard({
   const { role, loading } = useAuth();
   const router = useRouter();
 
-  const isAllowed = allowedRoles.includes(role);
+  const isAllowed = allowedRoles.some((allowedRole) => allowedRole === role);
 
   useEffect(() => {
     if (!loading && !isAllowed) {

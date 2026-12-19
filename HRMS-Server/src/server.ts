@@ -1,7 +1,4 @@
-import dotenv from 'dotenv'
-
-// Load environment variables first
-dotenv.config()
+import './config/loadEnv.js'
 
 import { app } from './app.js'
 import { envConfig, connectMongoDB, logger } from './config/index.js'
@@ -17,10 +14,9 @@ if (envConfig.nodeEnv === 'development') {
 const PORT = envConfig.port
 
 // Initialize Database Connection
-connectMongoDB().catch(error => {
+connectMongoDB().catch(() => {
   logger.error({
-    message: 'Database connection error',
-    error
+    message: 'Database connection error'
   })
 })
 

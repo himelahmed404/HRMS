@@ -7,16 +7,24 @@ import { betterAuth } from 'better-auth'
 import { mongodbAdapter } from '@better-auth/mongo-adapter'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
-dotenv.config({ path: resolve(scriptDir, '../.env') })
+dotenv.config({ path: resolve(scriptDir, '../../.env') })
 
 function parseArguments(args) {
-  const values = { email: '', password: '' }
+  const values = {
+    email: process.env.npm_config_email?.trim() || '',
+    password: process.env.npm_config_password || '',
+    admin: process.env.npm_config_admin === 'true'
+  }
 
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]
 
     if (arg === '--help' || arg === '-h') {
       return { help: true, ...values }
+    }
+    if (arg === '--admin') {
+      values.admin = true
+      continue
     }
 
     const [flag, inlineValue] = arg.split('=', 2)
@@ -43,11 +51,16 @@ function parseArguments(args) {
 }
 
 function validateEmail(email) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 }
 
 function validatePassword(password) {
-  return password.length >= 8 && /[A-Za-z]/.test(password) && /[1-9]/.test(password)
+  return password.length >= 12 &&
+    password.length <= 128 &&
+    /[a-z]/.test(password) &&
+    /[A-Z]/.test(password) &&
+    /[0-9]/.test(password) &&
+    /[^A-Za-z0-9]/.test(password)
 }
 
 const adminPermissions = [
@@ -92,7 +105,8 @@ const adminPermissions = [
   'createShift',
   'updateShift',
   'deleteShift',
-  'restoreShift'
+  'restoreShift',
+  'manageLeaveBalance'
 ]
 
 async function askYesNo(prompt) {
@@ -175,7 +189,7 @@ async function promptForMissingValues(values) {
     const readline = createInterface({ input: process.stdin, output: process.stdout })
     try {
       do {
-        values.email = (await readline.question('Email: ')).trim()
+        values.email = (await readline.question('Email: ')).trim().toLowerCase()
         if (!validateEmail(values.email)) {
           console.error('Please enter a valid email address.')
         }
@@ -189,17 +203,18 @@ async function promptForMissingValues(values) {
     do {
       values.password = await promptHidden('Password: ')
       if (!validatePassword(values.password)) {
-        console.error('Password must be at least 8 characters and contain at least one letter and one digit from 1 to 9.')
+        console.error('Password must be 12-128 characters and include uppercase, lowercase, a number, and a symbol.')
       }
     } while (!validatePassword(values.password))
   }
 
+  values.email = values.email.trim().toLowerCase()
   if (!validateEmail(values.email)) {
     throw new Error('Please provide a valid email address.')
   }
 
   if (!validatePassword(values.password)) {
-    throw new Error('Password must be at least 8 characters and contain at least one letter and one digit from 1 to 9.')
+    throw new Error('Password must be 12-128 characters and include uppercase, lowercase, a number, and a symbol.')
   }
 
   return values
@@ -264,7 +279,14 @@ async function createUser({ email, password }, adminSetup, auth) {
 
   const updateResult = await users.updateOne(
     { _id: user._id },
-    { $set: { role: adminRole._id.toString() } }
+    {
+      $set: {
+        role: 'Admin',
+        status: 'active',
+        isDeleted: false,
+        mustChangePassword: true
+      }
+    }
   )
   if (updateResult.matchedCount !== 1) {
     throw new Error(`User was created, but could not assign the Admin role to ${createdEmail}.`)
@@ -274,12 +296,14 @@ async function createUser({ email, password }, adminSetup, auth) {
 }
 
 const usage = `Usage:
-  pnpm user
-  pnpm user -e "was@was.was" -p "wasib123"
+  npm run user
+  npm run addAdmin
+  npm run addAdmin -- --email "admin@example.com" --password "Strong-Password1!"
 
 Options:
   -e, --email       User email
   -p, --password    User password
+  --admin           Create this user as an Admin
   -h, --help        Show this help`
 
 async function main() {
@@ -290,10 +314,25 @@ async function main() {
   }
 
   const credentials = await promptForMissingValues(args)
-  const requestedAdmin = await askYesNo('Make this user an admin?')
+  const requestedAdmin = args.admin || await askYesNo('Make this user an admin?')
   const mongoURI = process.env.MONGO_URI?.trim()
   if (!mongoURI) {
-    throw new Error('MONGO_URI is not defined in HRMS-Server/.env.')
+    throw new Error('MONGO_URI is not defined in the project-root .env file.')
+  }
+  const secret = process.env.BETTER_AUTH_SECRET?.trim()
+  if (!secret || secret.length < 32 || secret.startsWith('replace-with-')) {
+    throw new Error('BETTER_AUTH_SECRET must be configured with a non-placeholder value of at least 32 characters.')
+  }
+  const baseURL = process.env.BETTER_AUTH_URL?.trim()
+  if (!baseURL || !['http:', 'https:'].includes(new URL(baseURL).protocol)) {
+    throw new Error('BETTER_AUTH_URL must be a valid HTTP or HTTPS URL.')
+  }
+  const trustedOrigins = (process.env.ALLOW_ORIGIN || '')
+    .split(',')
+    .map(origin => origin.trim())
+    .filter(Boolean)
+  if (trustedOrigins.length === 0) {
+    throw new Error('ALLOW_ORIGIN must contain at least one trusted origin.')
   }
 
   const client = new MongoClient(mongoURI)
@@ -302,15 +341,19 @@ async function main() {
   try {
     await client.connect()
     const db = client.db()
-    const baseURL = (process.env.BETTER_AUTH_URL || 'http://localhost:5000').replace(/\/+$/, '')
+    const existingUser = await db.collection('user').findOne({
+      email: credentials.email
+    })
+    if (existingUser) {
+      throw new Error('An account with this email already exists; no changes were made.')
+    }
+
     const auth = betterAuth({
       database: mongodbAdapter(db, { client }),
-      secret: process.env.BETTER_AUTH_SECRET || '',
+      secret,
       baseURL,
       emailAndPassword: { enabled: true },
-      trustedOrigins: process.env.ALLOW_ORIGIN
-        ? process.env.ALLOW_ORIGIN.split(',')
-        : ['http://localhost:5000', 'http://localhost:3000']
+      trustedOrigins
     })
 
     if (requestedAdmin) {
@@ -322,8 +365,8 @@ async function main() {
       if (role) {
         adminSetup = { assignAdmin: true, requestedAdmin, db, role }
       } else {
-        console.log('Admin role not found.')
-        const createRole = await askYesNo('Create an Admin role with full permissions?')
+        console.log('Admin role not found. Creating it with full permissions.')
+        const createRole = true
         adminSetup = { assignAdmin: createRole, requestedAdmin, createRole, db }
       }
     }

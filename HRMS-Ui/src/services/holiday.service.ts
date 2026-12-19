@@ -3,9 +3,9 @@ import { HolidayInterface } from "@/types/holiday.types";
 import { ApiResponse } from "@/types/api.types";
 
 export const holidayService = {
-  getAll: (year?: number, month?: number) =>
+  getAll: (year?: number, month?: number, page?: number, limit?: number) =>
     apiClient.get<ApiResponse<HolidayInterface[]>>("/holidays", {
-      params: { year, month },
+      params: { year, month, page, limit },
     }),
 
   getById: (id: string) =>

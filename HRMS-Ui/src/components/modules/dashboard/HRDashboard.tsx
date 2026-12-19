@@ -7,6 +7,7 @@ import { reportsService } from "@/services/reports.service";
 import reviewQueueService from "@/services/reviewQueue.service";
 import { attendanceService } from "@/services/attendance.service";
 import type { AttendanceDevice } from "@/types/attendance.types";
+import { useLanguage } from "@/context/LanguageContext";
 import {
   LuUsers,
   LuCalendarCheck,
@@ -20,6 +21,9 @@ import {
 
 export default function HRDashboard() {
   const { user } = useAuth();
+  const { t, language } = useLanguage();
+  const locale = language === "bn" ? "bn-BD" : undefined;
+  const numberFormat = new Intl.NumberFormat(locale);
   const [totalEmployees, setTotalEmployees] = useState<number>(0);
   const [presentToday, setPresentToday] = useState<number>(0);
   const [pendingReviews, setPendingReviews] = useState<number>(0);
@@ -73,7 +77,7 @@ export default function HRDashboard() {
     };
   }, []);
 
-  const currentMonthLabel = new Date().toLocaleDateString("en-US", {
+  const currentMonthLabel = new Date().toLocaleDateString(locale, {
     month: "long",
     year: "numeric",
   });
@@ -84,21 +88,21 @@ export default function HRDashboard() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-            HR Workspace
+            {t("HR Workspace")}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Human resources operations, employee directory, and company workforce management.
+            {t("Human resources operations, employee directory, and company workforce management.")}
           </p>
         </div>
 
         <div className="flex items-center gap-2 self-start sm:self-auto bg-sky-50 text-sky-700 border border-sky-200/80 rounded-xl px-3.5 py-1.5 text-xs font-semibold shadow-2xs">
-          <span>Logged in as: {user?.name || user?.email || "Authenticated user"}</span>
+          <span>{t("Logged in as:")} {user?.name || user?.email || t("Authenticated user")}</span>
         </div>
       </div>
 
       {dashboardError && (
         <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
-          {dashboardError}
+          {t(dashboardError)}
         </p>
       )}
 
@@ -111,16 +115,16 @@ export default function HRDashboard() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                Staff Members
+                {t("Staff Members")}
               </p>
-              <p className="text-2xl font-bold text-slate-900 mt-1">{isLoading ? "…" : `${totalEmployees} Employees`}</p>
+              <p className="text-2xl font-bold text-slate-900 mt-1">{isLoading ? "…" : `${numberFormat.format(totalEmployees)} ${t("Employees")}`}</p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-lg">
               <LuUsers />
             </div>
           </div>
           <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span>Employee directory</span>
+            <span>{t("Employee directory")}</span>
             <LuArrowRight className="group-hover:translate-x-1 transition-transform" />
           </div>
         </Link>
@@ -132,16 +136,16 @@ export default function HRDashboard() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                Attendance Today
+                {t("Attendance Today")}
               </p>
-              <p className="text-2xl font-bold text-slate-900 mt-1">{isLoading ? "…" : `${presentToday} Present`}</p>
+              <p className="text-2xl font-bold text-slate-900 mt-1">{isLoading ? "…" : `${numberFormat.format(presentToday)} ${t("Present")}`}</p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-sky-50 text-[#0084f4] flex items-center justify-center text-lg">
               <LuCalendarCheck />
             </div>
           </div>
           <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span>Terminal punch oversight</span>
+            <span>{t("Terminal punch oversight")}</span>
             <LuArrowRight className="group-hover:translate-x-1 transition-transform" />
           </div>
         </Link>
@@ -153,16 +157,16 @@ export default function HRDashboard() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                Time Off Requests
+                {t("Time Off Requests")}
               </p>
-              <p className="text-2xl font-bold text-slate-900 mt-1">{isLoading ? "…" : `${pendingReviews} Pending`}</p>
+              <p className="text-2xl font-bold text-slate-900 mt-1">{isLoading ? "…" : `${numberFormat.format(pendingReviews)} ${t("Pending")}`}</p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center text-lg">
               <LuCalendarX />
             </div>
           </div>
           <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span>Leave approval queue</span>
+            <span>{t("Leave approval queue")}</span>
             <LuArrowRight className="group-hover:translate-x-1 transition-transform" />
           </div>
         </Link>
@@ -174,7 +178,7 @@ export default function HRDashboard() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                Current month
+                {t("Current month")}
               </p>
               <p className="text-2xl font-bold text-slate-900 mt-1">{currentMonthLabel}</p>
             </div>
@@ -183,7 +187,7 @@ export default function HRDashboard() {
             </div>
           </div>
           <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span>Review salary runs</span>
+            <span>{t("Review salary runs")}</span>
             <LuArrowRight className="group-hover:translate-x-1 transition-transform" />
           </div>
         </Link>
@@ -192,15 +196,15 @@ export default function HRDashboard() {
       {/* HR Operations Hub */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-xs space-y-4">
-          <h2 className="text-base font-bold text-slate-900">Workforce Operations</h2>
+          <h2 className="text-base font-bold text-slate-900">{t("Workforce Operations")}</h2>
           <div className="grid grid-cols-2 gap-3">
             <Link
               href="/review-queue"
               className="p-4 rounded-xl bg-slate-50/70 hover:bg-slate-100/70 border border-slate-200/70 transition"
             >
               <LuSlidersHorizontal className="text-[#0084f4] text-lg mb-2" />
-              <p className="text-sm font-bold text-slate-900">Review Queue</p>
-              <p className="text-xs text-slate-500 mt-0.5">Pending approvals & requests</p>
+              <p className="text-sm font-bold text-slate-900">{t("Review Queue")}</p>
+              <p className="text-xs text-slate-500 mt-0.5">{t("Pending approvals & requests")}</p>
             </Link>
 
             <Link
@@ -208,8 +212,8 @@ export default function HRDashboard() {
               className="p-4 rounded-xl bg-slate-50/70 hover:bg-slate-100/70 border border-slate-200/70 transition"
             >
               <LuPlaneTakeoff className="text-indigo-600 text-lg mb-2" />
-              <p className="text-sm font-bold text-slate-900">Offboarding</p>
-              <p className="text-xs text-slate-500 mt-0.5">Handover & exit clearances</p>
+              <p className="text-sm font-bold text-slate-900">{t("Offboarding")}</p>
+              <p className="text-xs text-slate-500 mt-0.5">{t("Handover & exit clearances")}</p>
             </Link>
 
             <Link
@@ -217,8 +221,8 @@ export default function HRDashboard() {
               className="p-4 rounded-xl bg-slate-50/70 hover:bg-slate-100/70 border border-slate-200/70 transition"
             >
               <LuFileText className="text-emerald-600 text-lg mb-2" />
-              <p className="text-sm font-bold text-slate-900">HR Reports</p>
-              <p className="text-xs text-slate-500 mt-0.5">Turnover, headcount & stats</p>
+              <p className="text-sm font-bold text-slate-900">{t("HR Reports")}</p>
+              <p className="text-xs text-slate-500 mt-0.5">{t("Turnover, headcount & stats")}</p>
             </Link>
 
             <Link
@@ -226,19 +230,19 @@ export default function HRDashboard() {
               className="p-4 rounded-xl bg-slate-50/70 hover:bg-slate-100/70 border border-slate-200/70 transition"
             >
               <LuUsers className="text-amber-600 text-lg mb-2" />
-              <p className="text-sm font-bold text-slate-900">Staff Records</p>
-              <p className="text-xs text-slate-500 mt-0.5">Documents & contracts</p>
+              <p className="text-sm font-bold text-slate-900">{t("Staff Records")}</p>
+              <p className="text-xs text-slate-500 mt-0.5">{t("Documents & contracts")}</p>
             </Link>
           </div>
         </div>
 
         {/* Attendance Devices */}
         <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-xs space-y-4">
-          <h2 className="text-base font-bold text-slate-900">Attendance Devices</h2>
+          <h2 className="text-base font-bold text-slate-900">{t("Attendance Devices")}</h2>
           <div className="space-y-3">
             {devices.length === 0 ? (
               <p className="py-5 text-center text-xs text-slate-400">
-                {isLoading ? "Loading registered devices..." : "No attendance devices registered."}
+                {isLoading ? t("Loading registered devices...") : t("No attendance devices registered.")}
               </p>
             ) : devices.map((device) => (
               <div key={device.deviceId} className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3">
@@ -247,15 +251,15 @@ export default function HRDashboard() {
                   <p className="mt-1 text-[11px] text-slate-400">{device.deviceId} · {device.location} · {device.protocol}</p>
                 </div>
                 <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-xs font-semibold capitalize text-slate-700">
-                  {device.status}
+                  {t(device.status)}
                 </span>
               </div>
             ))}
 
             <div className="pt-2 text-xs text-slate-500 flex items-center justify-between">
-              <span>Sync Protocol: REST_WEBHOOK</span>
+              <span>{t("Sync Protocol: REST_WEBHOOK")}</span>
               <Link href="/attendance" className="text-[#0084f4] font-semibold hover:underline">
-                View Company Attendance →
+                {t("View Company Attendance")} →
               </Link>
             </div>
           </div>

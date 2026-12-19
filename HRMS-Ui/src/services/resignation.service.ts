@@ -23,11 +23,15 @@ export const resignationService = {
     comments?: string;
   }) => apiClient.post<ApiResponse<ResignationRecord>>("/resignations", payload),
 
-  getMy: () =>
-    apiClient.get<ApiResponse<ResignationRecord[]>>("/resignations/my"),
+  getMy: (page = 1, limit = 50) =>
+    apiClient.get<ApiResponse<ResignationRecord[]>>("/resignations/my", {
+      params: { page, limit },
+    }),
 
-  getAll: () =>
-    apiClient.get<ApiResponse<ResignationRecord[]>>("/resignations"),
+  getAll: (page = 1, limit = 50) =>
+    apiClient.get<ApiResponse<ResignationRecord[]>>("/resignations", {
+      params: { page, limit },
+    }),
 
   withdraw: (id: string) =>
     apiClient.patch<ApiResponse<ResignationRecord>>(`/resignations/${id}/withdraw`),

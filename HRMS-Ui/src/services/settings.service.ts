@@ -16,9 +16,6 @@ export interface SystemSettingsData {
 }
 
 export interface UserSettingsData {
-  theme: "light" | "dark" | "system";
-  emailNotifications: boolean;
-  pushNotifications: boolean;
   language: string;
   dateFormat: string;
 }

@@ -2,15 +2,18 @@
   "name": "hrms",
   "version": "1.0.0",
   "type": "module",
+  "packageManager": "pnpm@12.23.0",
   "description": "",
-  "main": "index.js",
   "scripts": {
-    "server": "npm run dev --prefix HRMS-Server",
-    "client": "npm run dev --prefix HRMS-Ui",
+    "server": "npm run dev -w HRMS-Server",
+    "client": "npm run dev -w HRMS-Ui",
     "user": "node HRMS-Server/scripts/create-user.mjs",
+    "addAdmin": "node HRMS-Server/scripts/create-user.mjs --admin",
+    "resetAdmin": "node HRMS-Server/scripts/reset-admin-password.mjs",
+    "migrate:device-api-keys": "npm run migrate:device-api-keys -w HRMS-Server --",
     "dev": "concurrently --kill-others --prefix \"[{name}]\" --names \"BACKEND,FRONTEND\" --prefix-colors \"red,blue\" \"npm run server\" \"npm run client\"",
-    "build": "npm run build --prefix HRMS-Server && npm run build --prefix HRMS-Ui",
-    "start": "concurrently --kill-others --prefix \"[{name}]\" --names \"BACKEND,FRONTEND\" --prefix-colors \"red,blue\" \"npm run start --prefix HRMS-Server\" \"npm run start --prefix HRMS-Ui\""
+    "build": "npm run build -w HRMS-Server && npm run build -w HRMS-Ui",
+    "start": "concurrently --kill-others --prefix \"[{name}]\" --names \"BACKEND,FRONTEND\" --prefix-colors \"red,blue\" \"npm run start -w HRMS-Server\" \"npm run start -w HRMS-Ui\""
   },
   "workspaces": [
     "HRMS-Server",
@@ -19,7 +22,7 @@
   "author": "Wasib-2005",
   "license": "ISC",
   "devDependencies": {
-    "concurrently": "^9.2.1",
+    "concurrently": "^9.2.5",
     "cross-env": "^10.1.0"
   },
   "allowScripts": {

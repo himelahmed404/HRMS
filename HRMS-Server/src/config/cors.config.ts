@@ -8,17 +8,12 @@ export const corsOptions: CorsOptions = {
   ) => {
     if (!origin) return callback(null, true)
 
-    const allowedOrigins = process.env.ALLOW_ORIGIN
-      ? process.env.ALLOW_ORIGIN.split(',')
-      : envConfig.allowedOrigins
-
-    if (
-      allowedOrigins.indexOf(origin) !== -1 ||
-      allowedOrigins.includes('*')
-    ) {
+    if (envConfig.allowedOrigins.includes(origin)) {
       callback(null, true)
     } else {
-      callback(new Error('Not allowed by CORS'))
+      const error = new Error('Origin is not allowed.') as Error & { statusCode: number }
+      error.statusCode = 403
+      callback(error)
     }
   },
   credentials: true

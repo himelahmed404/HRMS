@@ -2,7 +2,27 @@
 
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { getSession } from "@/lib/auth";
+import { getMe } from "@/lib/auth";
+import type { AppRole } from "@/types/auth.types";
+
+const routeAccessRules: Array<{
+  path: string;
+  permission?: string;
+  roles?: AppRole[];
+}> = [
+  { path: "/employees", permission: "readEmployeeList" },
+  { path: "/roles", permission: "readRoleList" },
+  { path: "/departments", permission: "readDepartmentList" },
+  { path: "/assets", permission: "readAssetList" },
+  { path: "/holidays", permission: "readHolidayList" },
+  { path: "/shifts", permission: "readShift" },
+  { path: "/review-queue", roles: ["Admin", "HR"] },
+  { path: "/offboarding", roles: ["Admin", "HR"] },
+  { path: "/reports", roles: ["Admin", "HR"] },
+  { path: "/admin/recycle-bin", roles: ["Admin"] },
+  { path: "/audit-log", roles: ["Admin"] },
+  { path: "/system-settings", roles: ["Admin"] },
+];
 
 export default function PortalAuthGuard({
   children,
@@ -14,10 +34,33 @@ export default function PortalAuthGuard({
   useEffect(() => {
     let active = true;
 
-    getSession()
+    getMe()
       .then((session) => {
-        if (active && !session?.user) {
+        if (!active) return;
+        if (!session?.user) {
           router.replace(`/login?redirect=${encodeURIComponent(pathname)}`);
+          return;
+        }
+        if (
+          session.user.mustChangePassword !== false &&
+          pathname !== "/profile"
+        ) {
+          router.replace("/profile#change-password");
+          return;
+        }
+
+        const role = session.user.role || "Employee";
+        const rule = routeAccessRules.find(({ path }) =>
+          pathname === path || pathname.startsWith(`${path}/`)
+        );
+        if (
+          rule &&
+          (rule.roles && !rule.roles.includes(role as AppRole) ||
+            rule.permission &&
+              role !== "Admin" &&
+              !session.user.permissions?.[rule.permission])
+        ) {
+          router.replace("/dashboard");
         }
       })
       .catch(() => {

@@ -1,7 +1,10 @@
 import apiClient from "./api.client";
 import { ApiResponse } from "@/types/api.types";
 
-export type ReviewQueueItemType = "leave" | "resignation";
+export type ReviewQueueItemType = "leave" | "resignation" | "attendance-correction";
+
+export const REVIEW_QUEUE_SEEN_EVENT = "hrms-review-queue-seen";
+export const REVIEW_QUEUE_CHANGED_EVENT = "hrms-review-queue-changed";
 
 export interface ReviewQueueItem {
   id: string;
@@ -15,9 +18,9 @@ export interface ReviewQueueItem {
 }
 
 export const reviewQueueService = {
-  getAll: (type?: ReviewQueueItemType) =>
+  getAll: (type?: ReviewQueueItemType, page = 1, limit = 50) =>
     apiClient.get<ApiResponse<ReviewQueueItem[]>>("/review-queue", {
-      params: type ? { type } : undefined,
+      params: { type, page, limit },
     }),
 
   process: (

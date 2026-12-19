@@ -1,4 +1,4 @@
-import { logger } from '../utility/logger.js'
+﻿import { logger } from '../utils/logger.js'
 
 export const loggerConfig = {
   level: process.env.LOG_LEVEL || 'info',

@@ -29,8 +29,15 @@ export const assetService = {
   getMyAssets: () =>
     apiClient.get<ApiResponse<AssetAssignInterface[]>>("/assets/my-assets"),
 
-  getAssignments: () =>
-    apiClient.get<ApiResponse<AssetAssignInterface[]>>("/assets/assignments"),
+  getAssignments: (page = 1, limit = 50) =>
+    apiClient.get<ApiResponse<AssetAssignInterface[]>>("/assets/assignments", {
+      params: { page, limit },
+    }),
+
+  getAssignmentCounts: () =>
+    apiClient.get<ApiResponse<{ assetId: string; total: number }[]>>(
+      "/assets/assignment-counts",
+    ),
 
   assignAsset: (data: { asset: string; user: string; itemQty: number }) =>
     apiClient.post<ApiResponse<AssetAssignInterface>>("/assets/assign", data),

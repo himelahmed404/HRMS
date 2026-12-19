@@ -9,11 +9,14 @@ interface TaskContextType {
   activeCount: number;
   completedCount: number;
   isLoading: boolean;
+  hasMoreTasks: boolean;
+  isLoadingMoreTasks: boolean;
   error: string | null;
+  loadMoreTasks: () => Promise<void>;
   toggleTask: (id: string) => Promise<void>;
   addTask: (title: string, priority: TaskPriority, category: TaskCategory) => Promise<boolean>;
   deleteTask: (id: string) => Promise<void>;
-  refreshTasks: () => Promise<void>;
+  refreshTasks: (search?: string) => Promise<void>;
 }
 
 const TaskContext = createContext<TaskContextType>({
@@ -21,7 +24,10 @@ const TaskContext = createContext<TaskContextType>({
   activeCount: 0,
   completedCount: 0,
   isLoading: true,
+  hasMoreTasks: false,
+  isLoadingMoreTasks: false,
   error: null,
+  loadMoreTasks: async () => {},
   toggleTask: async () => {},
   addTask: async () => false,
   deleteTask: async () => {},
@@ -43,17 +49,43 @@ function mapTask(task: TaskItem): TaskItem {
 export function TaskProvider({ children }: { children: React.ReactNode }) {
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingMoreTasks, setIsLoadingMoreTasks] = useState(false);
+  const [hasMoreTasks, setHasMoreTasks] = useState(false);
+  const [page, setPage] = useState(1);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [activeCount, setActiveCount] = useState(0);
+  const [completedCount, setCompletedCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
-  const loadTasksFromBackend = useCallback(async () => {
+  const loadTasksFromBackend = useCallback(async (search = "") => {
     setIsLoading(true);
     setError(null);
+    setSearchTerm(search);
     try {
-      const res = await taskService.getTasks();
+      const metricsPromise = search
+        ? Promise.resolve(null)
+        : taskService.getMetrics().catch((metricsError) => {
+            setError(getErrorMessage(metricsError));
+            return null;
+          });
+      const res = await taskService.getTasks(1, search);
+      const metrics = await metricsPromise;
       const taskData = Array.isArray(res?.data) ? res.data : [];
       setTasks(taskData.map(mapTask));
+      setPage(1);
+      const total = res.pagination?.total ?? taskData.length;
+      setHasMoreTasks(total > taskData.length);
+      if (metrics?.data) {
+        setActiveCount(metrics.data.active);
+        setCompletedCount(metrics.data.completed);
+      } else if (!search) {
+        const completed = taskData.filter((task) => task.isCompleted).length;
+        setCompletedCount(completed);
+        setActiveCount(taskData.length - completed);
+      }
     } catch (loadError) {
       setTasks([]);
+      setHasMoreTasks(false);
       setError(getErrorMessage(loadError));
     } finally {
       setIsLoading(false);
@@ -61,8 +93,32 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void loadTasksFromBackend();
+    void Promise.resolve().then(() => loadTasksFromBackend());
   }, [loadTasksFromBackend]);
+
+  const loadMoreTasks = useCallback(async () => {
+    if (!hasMoreTasks || isLoadingMoreTasks) return;
+    const nextPage = page + 1;
+    setIsLoadingMoreTasks(true);
+    setError(null);
+    try {
+      const res = await taskService.getTasks(nextPage, searchTerm);
+      const taskData = Array.isArray(res?.data) ? res.data.map(mapTask) : [];
+      setTasks((current) => {
+        const existingIds = new Set(current.map((task) => task.id));
+        return [...current, ...taskData.filter((task) => !existingIds.has(task.id))];
+      });
+      setPage(nextPage);
+      const total = res.pagination?.total;
+      setHasMoreTasks(
+        typeof total === "number" ? nextPage * (res.pagination?.limit ?? 50) < total : taskData.length === 50
+      );
+    } catch (loadError) {
+      setError(getErrorMessage(loadError));
+    } finally {
+      setIsLoadingMoreTasks(false);
+    }
+  }, [hasMoreTasks, isLoadingMoreTasks, page, searchTerm]);
 
   const toggleTask = async (id: string) => {
     setError(null);
@@ -70,6 +126,11 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
       const res = await taskService.toggleTask(id);
       if (res?.data) {
         const updatedTask = mapTask(res.data);
+        const currentTask = tasks.find((task) => task.id === id);
+        if (currentTask && currentTask.isCompleted !== updatedTask.isCompleted) {
+          setCompletedCount((count) => count + (updatedTask.isCompleted ? 1 : -1));
+          setActiveCount((count) => count + (updatedTask.isCompleted ? -1 : 1));
+        }
         setTasks((current) => current.map((task) => task.id === id ? updatedTask : task));
       }
     } catch (taskError) {
@@ -90,6 +151,7 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
       }
       const newTask = mapTask(res.data);
       setTasks((current) => [newTask, ...current]);
+      setActiveCount((count) => count + 1);
       return true;
     } catch (taskError) {
       setError(getErrorMessage(taskError));
@@ -101,14 +163,20 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
     setError(null);
     try {
       await taskService.deleteTask(id);
+      const deletedTask = tasks.find((task) => task.id === id);
       setTasks((current) => current.filter((task) => task.id !== id));
+      if (deletedTask) {
+        if (deletedTask.isCompleted) {
+          setCompletedCount((count) => Math.max(0, count - 1));
+        } else {
+          setActiveCount((count) => Math.max(0, count - 1));
+        }
+      }
+      await loadTasksFromBackend(searchTerm);
     } catch (taskError) {
       setError(getErrorMessage(taskError));
     }
   };
-
-  const activeCount = tasks.filter((task) => !task.isCompleted).length;
-  const completedCount = tasks.length - activeCount;
 
   return (
     <TaskContext.Provider
@@ -117,7 +185,10 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
         activeCount,
         completedCount,
         isLoading,
+        hasMoreTasks,
+        isLoadingMoreTasks,
         error,
+        loadMoreTasks,
         toggleTask,
         addTask,
         deleteTask,

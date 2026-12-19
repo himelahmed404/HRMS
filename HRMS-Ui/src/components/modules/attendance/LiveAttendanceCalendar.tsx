@@ -10,6 +10,7 @@ import {
   getWeekdayName,
   parseDateOnly,
 } from "@/utils/workSchedule";
+import { useLanguage } from "@/context/LanguageContext";
 
 interface AttendanceRecord {
   date: string;
@@ -17,6 +18,8 @@ interface AttendanceRecord {
 }
 
 export default function LiveAttendanceCalendar() {
+  const { t, language } = useLanguage();
+  const locale = language === "bn" ? "bn-BD" : undefined;
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [approvedLeaveDates, setApprovedLeaveDates] = useState<Set<string>>(new Set());
   const [workSchedule, setWorkSchedule] = useState<{
@@ -24,6 +27,7 @@ export default function LiveAttendanceCalendar() {
     shiftTitle: string | null;
   } | null>(null);
   const [scheduleError, setScheduleError] = useState("");
+  const [calendarError, setCalendarError] = useState("");
   const now = new Date();
   const year = now.getFullYear();
   const month = now.getMonth();
@@ -35,7 +39,7 @@ export default function LiveAttendanceCalendar() {
       .then((res) => {
         if (res.data) setRecords(res.data);
       })
-      .catch(() => {});
+      .catch(() => setCalendarError("Unable to load attendance history."));
 
     leaveService
       .getMyRequests()
@@ -54,7 +58,7 @@ export default function LiveAttendanceCalendar() {
         }
         setApprovedLeaveDates(leaveSet);
       })
-      .catch(() => {});
+      .catch(() => setCalendarError((current) => [current, "Unable to load approved leave dates."].filter(Boolean).join(" ")));
 
     leaveService
       .getWorkSchedule()
@@ -81,7 +85,7 @@ export default function LiveAttendanceCalendar() {
     }
   }
 
-  const monthLabel = now.toLocaleDateString("en-US", {
+  const monthLabel = now.toLocaleDateString(locale, {
     month: "long",
     year: "numeric",
   });
@@ -91,26 +95,26 @@ export default function LiveAttendanceCalendar() {
       <div className="flex items-center justify-between mb-4">
         <div>
           <h3 className="text-sm font-bold text-slate-900">
-            Attendance Calendar — {monthLabel}
+            {t("Attendance Calendar")} — {monthLabel}
           </h3>
           <p className="text-xs text-slate-500">
-            Past scheduled workdays without a check-in are marked in red as absent
+            {t("Past scheduled workdays without a check-in are marked in red as absent")}
           </p>
         </div>
         <div className="flex items-center gap-3 text-xs">
           <span className="inline-flex items-center gap-1 text-emerald-600">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Present
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> {t("Present")}
           </span>
           <span className="inline-flex items-center gap-1 text-sky-600">
-            <span className="w-2.5 h-2.5 rounded-full bg-sky-500" /> On Leave
+            <span className="w-2.5 h-2.5 rounded-full bg-sky-500" /> {t("On Leave")}
           </span>
           <span className="inline-flex items-center gap-1 text-red-600">
-            <span className="w-2.5 h-2.5 rounded-full bg-red-500" /> Absent
+            <span className="w-2.5 h-2.5 rounded-full bg-red-500" /> {t("Absent")}
           </span>
           {workSchedule && workSchedule.offDay !== null && (
             <span className="inline-flex items-center gap-1 text-slate-500">
               <span className="w-2.5 h-2.5 rounded-full bg-slate-400" />
-              Weekly off ({getWeekdayName(workSchedule.offDay)})
+              {t("Weekly off")} ({t(getWeekdayName(workSchedule.offDay))})
             </span>
           )}
         </div>
@@ -119,7 +123,7 @@ export default function LiveAttendanceCalendar() {
       <div className="grid grid-cols-7 gap-1.5 text-center text-xs">
         {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
           <div key={d} className="py-1 font-semibold text-slate-500">
-            {d}
+            {t(d)}
           </div>
         ))}
 
@@ -167,14 +171,17 @@ export default function LiveAttendanceCalendar() {
               key={dateStr}
               className={`py-2 rounded-lg border text-xs ${cellClass}`}
             >
-              {day}
+              {day.toLocaleString(locale)}
             </div>
           );
         })}
       </div>
+      {calendarError && (
+        <p role="alert" className="mt-3 text-xs text-rose-600">{t(calendarError)}</p>
+      )}
       {scheduleError && (
         <p role="alert" className="mt-3 text-xs text-rose-600">
-          Unable to load shift schedule: {scheduleError}. Automatic absence marking is paused.
+          {t("Unable to load shift schedule")}: {t(scheduleError)}. {t("Automatic absence marking is paused.")}
         </p>
       )}
     </div>

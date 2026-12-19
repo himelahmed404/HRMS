@@ -6,8 +6,10 @@ export const taskService = {
   /**
    * Get employee tasks from MongoDB
    */
-  async getTasks() {
-    return apiClient.get<ApiResponse<TaskItem[]>>('/tasks');
+  async getTasks(page = 1, search = "") {
+    return apiClient.get<ApiResponse<TaskItem[]>>('/tasks', {
+      params: { page, limit: 50, search },
+    });
   },
 
   /**

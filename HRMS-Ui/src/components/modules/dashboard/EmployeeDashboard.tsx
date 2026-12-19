@@ -1,17 +1,20 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { attendanceService } from "@/services/attendance.service";
-import { leaveService, LeaveRequestRecord } from "@/services/leave.service";
+import { leaveService, LeaveBalanceData, LeaveRequestRecord } from "@/services/leave.service";
 import { useTasks } from "@/context/TaskContext";
 import type { AttendanceRecord } from "@/types/attendance.types";
 import {
   getCalendarDateKey,
   getShiftWeekday,
   getWeekdayName,
+  parseDateOnly,
 } from "@/utils/workSchedule";
 import { LuChevronLeft, LuChevronRight, LuClock } from "react-icons/lu";
+import { useLanguage } from "@/context/LanguageContext";
 
 function getApprovedLeaveDateKeys(
   requests: LeaveRequestRecord[],
@@ -56,17 +59,17 @@ function getStatusClass(status?: string) {
   return "text-slate-600 hover:bg-slate-100";
 }
 
-function formatTime(value?: string) {
+function formatTime(value?: string, locale?: string) {
   if (!value) return "—";
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? "—"
-    : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    : date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
 }
 
-function formatDuration(minutes?: number) {
+function formatDuration(minutes: number | undefined, hourLabel: string, minuteLabel: string) {
   if (minutes === undefined || minutes === null) return "—";
-  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+  return `${Math.floor(minutes / 60)}${hourLabel} ${String(minutes % 60).padStart(2, "0")}${minuteLabel}`;
 }
 
 type WeeklyActivity = {
@@ -87,6 +90,9 @@ const ACTIVITY_SERIES = [
 ] as const;
 
 export default function EmployeeDashboard() {
+  const { t, language } = useLanguage();
+  const locale = language === "bn" ? "bn-BD" : undefined;
+  const numberFormat = new Intl.NumberFormat(locale);
   const { user } = useAuth();
   const { activeCount, completedCount, isLoading: tasksLoading, error: taskError } = useTasks();
   const [currentDate, setCurrentDate] = useState(() => new Date());
@@ -97,13 +103,23 @@ export default function EmployeeDashboard() {
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [todayAttendance, setTodayAttendance] = useState<AttendanceRecord | null>(null);
   const [todayAttendanceError, setTodayAttendanceError] = useState("");
+  const [leaveBalance, setLeaveBalance] = useState<LeaveBalanceData | null>(null);
+  const [leaveBalanceError, setLeaveBalanceError] = useState("");
+  const [isLoadingLeaveBalance, setIsLoadingLeaveBalance] = useState(true);
   const [calendarData, setCalendarData] = useState<{ month: string; records: AttendanceRecord[] } | null>(null);
   const [approvedLeaveData, setApprovedLeaveData] = useState<{ month: string; requests: LeaveRequestRecord[] } | null>(null);
   const [calendarErrorData, setCalendarErrorData] = useState<{ month: string; message: string } | null>(null);
   const [leaveErrorData, setLeaveErrorData] = useState<{ month: string; message: string } | null>(null);
-  const [workSchedule, setWorkSchedule] = useState<{ offDay: number | null; shiftTitle: string | null } | null>(null);
-  const [scheduleError, setScheduleError] = useState("");
-  const [isLoadingSchedule, setIsLoadingSchedule] = useState(true);
+  const [scheduleState, setScheduleState] = useState<{
+    userId: string | undefined;
+    workSchedule: { offDay: number | null; shiftTitle: string | null } | null;
+    error: string;
+  } | null>(null);
+  const currentScheduleState =
+    scheduleState && scheduleState.userId === user?.id ? scheduleState : null;
+  const workSchedule = currentScheduleState?.workSchedule ?? null;
+  const scheduleError = currentScheduleState?.error ?? "";
+  const isLoadingSchedule = currentScheduleState === null;
 
   const monthKey = `${visibleMonth.getFullYear()}-${String(visibleMonth.getMonth() + 1).padStart(2, "0")}`;
   const calendarAttendance = calendarData?.month === monthKey ? calendarData.records : [];
@@ -112,10 +128,11 @@ export default function EmployeeDashboard() {
   const leaveError = leaveErrorData?.month === monthKey ? leaveErrorData.message : "";
 
   const loadCalendarData = useCallback(async () => {
-    const [attendanceResult, leaveResult, todayResult] = await Promise.allSettled([
+    const [attendanceResult, leaveResult, todayResult, balanceResult] = await Promise.allSettled([
       attendanceService.getHistoryForMonth(monthKey),
       leaveService.getMyRequests(),
       attendanceService.getToday(),
+      leaveService.getBalances(),
     ]);
 
     if (attendanceResult.status === "fulfilled") {
@@ -156,39 +173,58 @@ export default function EmployeeDashboard() {
         todayResult.reason instanceof Error ? todayResult.reason.message : "Unable to load today's attendance."
       );
     }
+
+    if (balanceResult.status === "fulfilled" && balanceResult.value?.data) {
+      setLeaveBalance(balanceResult.value.data);
+      setLeaveBalanceError("");
+    } else if (balanceResult.status === "rejected") {
+      setLeaveBalance(null);
+      setLeaveBalanceError(
+        balanceResult.reason instanceof Error
+          ? balanceResult.reason.message
+          : "Unable to load leave balances."
+      );
+    } else {
+      setLeaveBalance(null);
+      setLeaveBalanceError("Leave balance data is unavailable.");
+    }
+    setIsLoadingLeaveBalance(false);
   }, [monthKey]);
 
   useEffect(() => {
     let active = true;
     const load = async () => {
-      if (active) await loadCalendarData();
+      if (active && document.visibilityState === "visible") {
+        await loadCalendarData();
+      }
     };
     void load();
     const interval = window.setInterval(() => void load(), 60_000);
+    document.addEventListener("visibilitychange", load);
     return () => {
       active = false;
       window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", load);
     };
   }, [loadCalendarData]);
 
   useEffect(() => {
     let active = true;
-    setIsLoadingSchedule(true);
+    const userId = user?.id;
     leaveService.getWorkSchedule()
       .then((response) => {
         if (!active) return;
         if (!response.data) throw new Error("Assigned shift schedule is unavailable.");
-        setWorkSchedule(response.data);
-        setScheduleError("");
+        setScheduleState({ userId, workSchedule: response.data, error: "" });
       })
       .catch((error: unknown) => {
         if (!active) return;
-        setWorkSchedule(null);
-        setScheduleError(error instanceof Error ? error.message : "Unable to load the assigned shift schedule.");
+        setScheduleState({
+          userId,
+          workSchedule: null,
+          error: error instanceof Error ? error.message : "Unable to load the assigned shift schedule.",
+        });
       })
-      .finally(() => {
-        if (active) setIsLoadingSchedule(false);
-      });
     return () => {
       active = false;
     };
@@ -235,7 +271,7 @@ export default function EmployeeDashboard() {
       : isTodayWeeklyOff
         ? "Weekly off"
         : "No attendance record";
-  const monthLabel = visibleMonth.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  const monthLabel = visibleMonth.toLocaleDateString(locale, { month: "long", year: "numeric" });
   const monthLateCount = calendarAttendance.filter((record) => record.status === "late").length;
   const monthAttendanceCount = calendarAttendance.filter((record) => record.status !== "absent").length;
   const selectedStatus = attendanceByDate.get(selectedKey);
@@ -247,7 +283,7 @@ export default function EmployeeDashboard() {
     (_, index) => {
       const startDay = Math.max(1, index * 7 - firstWeekday + 1);
       return {
-        label: `Week ${index + 1}`,
+        label: `${t("Week")} ${index + 1}`,
         startDay,
         endDay: Math.min(daysInMonth, (index + 1) * 7 - firstWeekday),
         attendance: 0,
@@ -301,64 +337,112 @@ export default function EmployeeDashboard() {
     () => [...calendarAttendance].sort((a, b) => b.date.localeCompare(a.date)),
     [calendarAttendance]
   );
-  const employeeFirstName = user?.name?.trim().split(/\s+/)[0] || "there";
+  const employeeFirstName = user?.name?.trim().split(/\s+/)[0] || "";
+  const greeting = employeeFirstName ? `${t("Hello,")} ${employeeFirstName}` : t("Hello");
+  const leaveBalanceCards = (leaveBalance?.entries ?? []).map((entry) => ({
+    title: t(entry.name),
+    description:
+      entry.periodKey
+        ? `${t(entry.period === "yearly" ? "Current year" : "Current month")}: ${entry.periodKey}`
+        : t("No balance limit"),
+    remaining: entry.remaining,
+    total: entry.total,
+    color: entry.isPaid ? "text-sky-700" : "text-amber-700",
+  }));
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 pb-10">
       <header className="flex items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Hello, {employeeFirstName}</h1>
-          <p className="mt-1 text-sm text-slate-500">Your attendance, leave, and task activity.</p>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">{greeting}</h1>
+          <p className="mt-1 text-sm text-slate-500">{t("Your attendance, leave, and task activity.")}</p>
         </div>
         <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700">
           <LuClock className="text-slate-500" />
-          {currentDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+          {currentDate.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}
         </div>
       </header>
 
       <div className="grid gap-4 md:grid-cols-3">
         <section className="rounded-2xl border border-slate-200 bg-white p-5">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Today&apos;s attendance</p>
-          <p className="mt-2 text-xl font-bold capitalize text-slate-900">{todayStatus}</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{t("Today's attendance")}</p>
+          <p className="mt-2 text-xl font-bold capitalize text-slate-900">{t(todayStatus)}</p>
           {todayAttendance ? (
             <p className="mt-2 text-xs text-slate-500">
-              Check-in {formatTime(todayAttendance.firstCheckIn)} · Check-out {formatTime(todayAttendance.lastCheckOut)}
+              {t("Check-in")} {formatTime(todayAttendance.firstCheckIn, locale)} · {t("Check-out")} {formatTime(todayAttendance.lastCheckOut, locale)}
             </p>
           ) : isTodayOnLeave || isTodayWeeklyOff ? null : (
-            <p className="mt-2 text-xs text-slate-500">No attendance punch has been recorded today.</p>
+            <p className="mt-2 text-xs text-slate-500">{t("No attendance punch has been recorded today.")}</p>
           )}
-          {todayAttendanceError && <p role="alert" className="mt-2 text-xs text-rose-600">{todayAttendanceError}</p>}
+          {todayAttendanceError && <p role="alert" className="mt-2 text-xs text-rose-600">{t(todayAttendanceError)}</p>}
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Calendar month</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{t("Calendar month")}</p>
           <div className="mt-2 flex gap-5">
-            <p className="text-sm text-slate-600"><strong className="text-xl text-slate-900">{monthAttendanceCount}</strong><br />Attendance days</p>
-            <p className="text-sm text-slate-600"><strong className="text-xl text-amber-700">{monthLateCount}</strong><br />Late arrivals</p>
-            <p className="text-sm text-slate-600"><strong className="text-xl text-violet-700">{approvedLeaveDays}</strong><br />Approved leave days</p>
+            <p className="text-sm text-slate-600"><strong className="text-xl text-slate-900">{numberFormat.format(monthAttendanceCount)}</strong><br />{t("Attendance days")}</p>
+            <p className="text-sm text-slate-600"><strong className="text-xl text-amber-700">{numberFormat.format(monthLateCount)}</strong><br />{t("Late arrivals")}</p>
+            <p className="text-sm text-slate-600"><strong className="text-xl text-violet-700">{numberFormat.format(approvedLeaveDays)}</strong><br />{t("Approved leave days")}</p>
           </div>
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Tasks</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{t("Tasks")}</p>
           {tasksLoading ? (
-            <p className="mt-3 text-sm text-slate-500">Loading tasks...</p>
+            <p className="mt-3 text-sm text-slate-500">{t("Loading tasks...")}</p>
           ) : taskError ? (
-            <p role="alert" className="mt-3 text-xs text-rose-600">{taskError}</p>
+            <p role="alert" className="mt-3 text-xs text-rose-600">{t(taskError)}</p>
           ) : (
             <div className="mt-2 flex gap-5">
-              <p className="text-sm text-slate-600"><strong className="text-xl text-slate-900">{activeCount}</strong><br />Active</p>
-              <p className="text-sm text-slate-600"><strong className="text-xl text-emerald-700">{completedCount}</strong><br />Completed</p>
+              <p className="text-sm text-slate-600"><strong className="text-xl text-slate-900">{numberFormat.format(activeCount)}</strong><br />{t("Active")}</p>
+              <p className="text-sm text-slate-600"><strong className="text-xl text-emerald-700">{numberFormat.format(completedCount)}</strong><br />{t("Completed")}</p>
             </div>
           )}
         </section>
       </div>
 
+      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">{t("Leave balance")}</h2>
+            <p className="mt-1 text-xs text-slate-500">{t("Available balances for your leave requests.")}</p>
+          </div>
+          <Link
+            href="/leave-request"
+            className="inline-flex items-center justify-center rounded-xl bg-sky-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-sky-700"
+          >
+            {t("Request leave")}
+          </Link>
+        </div>
+        {leaveBalanceError && (
+          <p role="alert" className="text-xs text-rose-600">{t(leaveBalanceError)}</p>
+        )}
+        <div className="grid gap-3 sm:grid-cols-3">
+          {isLoadingLeaveBalance ? (
+            <p className="text-sm text-slate-500">{t("Loading leave balances...")}</p>
+          ) : leaveBalanceCards.length ? leaveBalanceCards.map((card) => (
+            <div key={card.title} className="rounded-xl border border-slate-100 bg-slate-50/60 p-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{card.title}</p>
+              <p className={`mt-2 text-2xl font-bold ${card.color}`}>
+                {card.remaining === null
+                  ? card.total === null
+                    ? t("Unlimited")
+                    : t("Unavailable")
+                  : `${numberFormat.format(card.remaining)} / ${numberFormat.format(card.total ?? 0)} ${t("days")}`}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">{card.description}</p>
+            </div>
+          )) : (
+            <p className="text-sm text-slate-500">{t("No active leave types are available.")}</p>
+          )}
+        </div>
+      </section>
+
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
         <div className="mb-5">
-          <h2 className="text-lg font-bold text-slate-900">Monthly activity</h2>
+          <h2 className="text-lg font-bold text-slate-900">{t("Monthly activity")}</h2>
           <p className="mt-1 text-xs text-slate-500">
-            Attendance, late arrivals, absences, and approved leave by week.
+            {t("Attendance, late arrivals, absences, and approved leave by week.")}
           </p>
         </div>
         {hasMonthlyActivity ? (
@@ -370,7 +454,7 @@ export default function EmployeeDashboard() {
                     key={`${tick}-${index}`}
                     className={`absolute right-0 ${index === 0 ? "top-0" : index === chartTicks.length - 1 ? "bottom-0" : "top-1/2 -translate-y-1/2"}`}
                   >
-                    {tick}
+                    {numberFormat.format(tick)}
                   </span>
                 ))}
               </div>
@@ -388,7 +472,7 @@ export default function EmployeeDashboard() {
                   role="img"
                   aria-label={weeklyActivity
                     .map((week) =>
-                      `${week.label}: ${week.attendance} attendance days, ${week.late} late arrivals, ${week.absent} absent days, ${week.leave} approved leave days`
+                      `${week.label}: ${numberFormat.format(week.attendance)} ${t("attendance days")}, ${numberFormat.format(week.late)} ${t("late arrivals")}, ${numberFormat.format(week.absent)} ${t("absent days")}, ${numberFormat.format(week.leave)} ${t("approved leave days")}`
                     )
                     .join(". ")}
                   className="relative z-10 grid gap-2 sm:gap-3"
@@ -404,7 +488,7 @@ export default function EmployeeDashboard() {
                           return (
                             <div
                               key={key}
-                              title={`${label}: ${value}`}
+                              title={`${t(label)}: ${value}`}
                               className="relative h-full w-4 shrink-0 sm:w-5"
                               aria-hidden="true"
                             >
@@ -412,7 +496,7 @@ export default function EmployeeDashboard() {
                                 className="absolute inset-x-0 text-[10px] leading-none text-slate-500"
                                 style={{ bottom: `calc(${height}% + 3px)` }}
                               >
-                                {value}
+                                {numberFormat.format(value)}
                               </span>
                               <span
                                 className={`absolute inset-x-0 bottom-0 rounded-t-sm ${color}`}
@@ -423,7 +507,7 @@ export default function EmployeeDashboard() {
                         })}
                       </div>
                       <p className="mt-2 text-xs font-medium text-slate-600">{week.label}</p>
-                      <p className="text-[10px] text-slate-400">{week.startDay}-{week.endDay}</p>
+                      <p className="text-[10px] text-slate-400">{numberFormat.format(week.startDay)}-{numberFormat.format(week.endDay)}</p>
                     </div>
                   ))}
                 </div>
@@ -433,14 +517,14 @@ export default function EmployeeDashboard() {
               {ACTIVITY_SERIES.map(({ key, label, color }) => (
                 <span key={key} className="inline-flex items-center gap-2">
                   <span className={`h-2.5 w-2.5 rounded-sm ${color}`} />
-                  {label}
+                  {t(label)}
                 </span>
               ))}
             </div>
           </>
         ) : (
           <p className="py-8 text-center text-sm text-slate-400">
-            No attendance or approved leave activity for this month yet.
+            {t("No attendance or approved leave activity for this month yet.")}
           </p>
         )}
       </section>
@@ -450,13 +534,13 @@ export default function EmployeeDashboard() {
           <div className="mb-5 flex items-center justify-between">
             <h2 className="text-lg font-bold text-slate-900">{monthLabel}</h2>
             <div className="flex items-center gap-2">
-              <button type="button" aria-label="Previous month" onClick={() => changeMonth(-1)} className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"><LuChevronLeft /></button>
-              <button type="button" aria-label="Next month" onClick={() => changeMonth(1)} className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"><LuChevronRight /></button>
-              <button type="button" onClick={goToToday} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Today</button>
+              <button type="button" aria-label={t("Previous month")} onClick={() => changeMonth(-1)} className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"><LuChevronLeft /></button>
+              <button type="button" aria-label={t("Next month")} onClick={() => changeMonth(1)} className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"><LuChevronRight /></button>
+              <button type="button" onClick={goToToday} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">{t("Today")}</button>
             </div>
           </div>
           <div className="mb-2 grid grid-cols-7 text-center text-xs font-semibold text-slate-400">
-            {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <span key={day}>{day}</span>)}
+            {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <span key={day}>{t(day)}</span>)}
           </div>
           <div className="grid grid-cols-7 gap-1.5 text-center">
             {calendarDays.map(({ date, key, isCurrentMonth }) => {
@@ -464,17 +548,17 @@ export default function EmployeeDashboard() {
               const onLeave = approvedLeaveDateKeys.has(key);
               const weeklyOff = workSchedule?.offDay === getShiftWeekday(date);
               const labels = [
-                status?.replaceAll("_", " "),
-                onLeave ? "Approved leave" : "",
-                weeklyOff ? "Weekly off" : "",
+                status ? t(status.replaceAll("_", " ")) : "",
+                onLeave ? t("Approved leave") : "",
+                weeklyOff ? t("Weekly off") : "",
               ].filter(Boolean);
               return (
                 <button
                   key={key}
                   type="button"
-                  aria-label={`${date.toLocaleDateString()}${labels.length ? `, ${labels.join(", ")}` : ""}`}
+                  aria-label={`${date.toLocaleDateString(locale)}${labels.length ? `, ${labels.join(", ")}` : ""}`}
                   aria-pressed={key === selectedKey}
-                  title={labels.join(" · ") || "No attendance record"}
+                  title={labels.join(" · ") || t("No attendance record")}
                   onClick={() => {
                     setSelectedDate(date);
                     if (date.getMonth() !== month || date.getFullYear() !== year) {
@@ -487,54 +571,56 @@ export default function EmployeeDashboard() {
                     key === selectedKey ? "ring-2 ring-slate-800 ring-offset-1" : ""
                   } ${key === todayKey ? "border border-sky-500 font-bold" : ""}`}
                 >
-                  {date.getDate()}
+                  {numberFormat.format(date.getDate())}
                   {onLeave && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-violet-600" />}
                 </button>
               );
             })}
           </div>
           <div className="mt-4 flex flex-wrap gap-3 text-[11px] text-slate-500">
-            <span>● Attendance</span><span className="text-amber-700">● Late / undertime</span>
-            <span className="text-rose-700">● Absent</span><span className="text-violet-700">● Approved leave</span>
-            {workSchedule?.offDay != null && <span>● Weekly off ({getWeekdayName(workSchedule.offDay)})</span>}
+            <span>● {t("Attendance")}</span><span className="text-amber-700">● {t("Late / undertime")}</span>
+            <span className="text-rose-700">● {t("Absent")}</span><span className="text-violet-700">● {t("Approved leave")}</span>
+            {workSchedule?.offDay != null && <span>● {t("Weekly off")} ({t(getWeekdayName(workSchedule.offDay))})</span>}
           </div>
-          {calendarError && <p role="alert" className="mt-3 text-xs text-rose-600">{calendarError}</p>}
-          {leaveError && <p role="alert" className="mt-2 text-xs text-rose-600">{leaveError}</p>}
+          {calendarError && <p role="alert" className="mt-3 text-xs text-rose-600">{t(calendarError)}</p>}
+          {leaveError && <p role="alert" className="mt-2 text-xs text-rose-600">{t(leaveError)}</p>}
           {isLoadingSchedule ? (
-            <p className="mt-3 text-xs text-slate-500">Loading assigned shift schedule...</p>
+            <p className="mt-3 text-xs text-slate-500">{t("Loading assigned shift schedule...")}</p>
           ) : scheduleError ? (
-            <p role="alert" className="mt-3 text-xs text-rose-600">Unable to load shift schedule: {scheduleError}</p>
+            <p role="alert" className="mt-3 text-xs text-rose-600">{t("Unable to load shift schedule:")} {t(scheduleError)}</p>
           ) : workSchedule?.offDay == null ? (
-            <p className="mt-3 text-xs text-slate-500">No weekly off day configured for the assigned shift.</p>
+            <p className="mt-3 text-xs text-slate-500">{t("No weekly off day configured for the assigned shift.")}</p>
           ) : null}
           <p className="mt-3 text-xs text-slate-600">
-            {selectedDate.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}
+            {selectedDate.toLocaleDateString(locale, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}
             {" · "}
-            {[selectedStatus?.replaceAll("_", " "), selectedIsLeave ? "Approved leave" : "", selectedIsWeeklyOff ? "Weekly off" : ""]
-              .filter(Boolean).join(" · ") || "No attendance record"}
+            {[selectedStatus ? t(selectedStatus.replaceAll("_", " ")) : "", selectedIsLeave ? t("Approved leave") : "", selectedIsWeeklyOff ? t("Weekly off") : ""]
+              .filter(Boolean).join(" · ") || t("No attendance record")}
           </p>
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-2">
-          <h2 className="text-lg font-bold text-slate-900">Attendance history</h2>
-          <p className="mt-1 text-xs text-slate-500">Records for {monthLabel}</p>
+          <h2 className="text-lg font-bold text-slate-900">{t("Attendance history")}</h2>
+          <p className="mt-1 text-xs text-slate-500">{t("Records for")} {monthLabel}</p>
           {attendanceSorted.length === 0 ? (
-            <p className="py-10 text-center text-sm text-slate-400">No attendance records for this month.</p>
+            <p className="py-10 text-center text-sm text-slate-400">{t("No attendance records for this month.")}</p>
           ) : (
             <div className="mt-4 divide-y divide-slate-100">
               {attendanceSorted.map((record) => (
                 <div key={record._id || record.date} className="flex items-center justify-between gap-3 py-3">
                   <div>
-                    <p className="text-sm font-semibold text-slate-800">{record.date}</p>
+                    <p className="text-sm font-semibold text-slate-800">
+                      {parseDateOnly(record.date)?.toLocaleDateString(locale) || record.date}
+                    </p>
                     <p className="mt-1 text-xs text-slate-500">
-                      {formatTime(record.firstCheckIn)} – {formatTime(record.lastCheckOut)}
+                      {formatTime(record.firstCheckIn, locale)} – {formatTime(record.lastCheckOut, locale)}
                     </p>
                   </div>
                   <div className="text-right">
                     <span className={`rounded-full px-2 py-1 text-[10px] font-semibold capitalize ${getStatusClass(record.status)}`}>
-                      {record.status.replaceAll("_", " ")}
+                      {t(record.status.replaceAll("_", " "))}
                     </span>
-                    <p className="mt-1 text-xs text-slate-500">{formatDuration(record.effectiveWorkedMinutes)}</p>
+                    <p className="mt-1 text-xs text-slate-500">{formatDuration(record.effectiveWorkedMinutes, t("h"), t("m"))}</p>
                   </div>
                 </div>
               ))}

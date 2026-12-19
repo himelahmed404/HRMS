@@ -1,7 +1,6 @@
 "use client";
 
 import { useAuth } from "@/hooks/useAuth";
-import { AppRole } from "@/types/auth.types";
 import { PermissionKey } from "@/types/role.types";
 
 export default function Can({
@@ -9,15 +8,11 @@ export default function Can({
   permission,
   children,
 }: {
-  roles?: AppRole[];
+  roles?: string[];
   permission?: PermissionKey;
   children: React.ReactNode;
 }) {
-  const { role, permissions, isSuperAdmin } = useAuth();
-
-  if (isSuperAdmin) {
-    return <>{children}</>;
-  }
+  const { role, permissions } = useAuth();
 
   if (roles && !roles.includes(role)) {
     return null;

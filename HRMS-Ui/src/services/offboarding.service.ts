@@ -20,8 +20,10 @@ export interface OffboardingRecord {
 }
 
 export const offboardingService = {
-  getAll: () =>
-    apiClient.get<ApiResponse<OffboardingRecord[]>>("/offboarding"),
+  getAll: (page = 1, limit = 50) =>
+    apiClient.get<ApiResponse<OffboardingRecord[]>>("/offboarding", {
+      params: { page, limit },
+    }),
 
   updateChecklist: (
     id: string,

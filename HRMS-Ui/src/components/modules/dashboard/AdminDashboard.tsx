@@ -10,6 +10,7 @@ import { shiftService } from "@/services/shift.service";
 import { auditLogService } from "@/services/auditLog.service";
 import { assetService } from "@/services/asset.service";
 import { AuditLogRecord } from "@/types/auditLog.types";
+import { useLanguage } from "@/context/LanguageContext";
 import {
   LuUsers,
   LuShieldCheck,
@@ -28,6 +29,9 @@ import {
 
 export default function AdminDashboard() {
   const { user } = useAuth();
+  const { t, language } = useLanguage();
+  const locale = language === "bn" ? "bn-BD" : undefined;
+  const numberFormat = new Intl.NumberFormat(locale);
 
   const [totalEmployees, setTotalEmployees] = useState(0);
   const [totalRoles, setTotalRoles] = useState(0);
@@ -91,21 +95,21 @@ export default function AdminDashboard() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-            Admin Console
+            {t("Admin Console")}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            System configuration, user management, and security governance for {user?.name || "Administrator"}.
+            {t("System configuration, user management, and security governance for")} {user?.name || t("Administrator")}.
           </p>
         </div>
 
         {loadError && (
           <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
-            {loadError}
+            {t(loadError)}
           </p>
         )}
 
         <div className="flex items-center gap-2 self-start sm:self-auto bg-slate-50 text-slate-600 border border-slate-200/80 rounded-xl px-3.5 py-1.5 text-xs font-semibold shadow-2xs">
-          <span>Administrative workspace</span>
+          <span>{t("Administrative workspace")}</span>
         </div>
       </div>
 
@@ -118,10 +122,10 @@ export default function AdminDashboard() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                Total Users
+                {t("Total Users")}
               </p>
               <p className="text-2xl font-bold text-slate-900 mt-1">
-                {loading ? "..." : `${totalEmployees} Registered`}
+                {loading ? "..." : `${numberFormat.format(totalEmployees)} ${t("Registered")}`}
               </p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-sky-50 text-[#0084f4] flex items-center justify-center text-lg">
@@ -129,7 +133,7 @@ export default function AdminDashboard() {
             </div>
           </div>
           <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span>Manage accounts</span>
+            <span>{t("Manage accounts")}</span>
             <LuArrowRight className="group-hover:translate-x-1 transition-transform" />
           </div>
         </Link>
@@ -141,10 +145,10 @@ export default function AdminDashboard() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                System Roles
+                {t("System Roles")}
               </p>
               <p className="text-2xl font-bold text-slate-900 mt-1">
-                {loading ? "..." : `${totalRoles} Defined`}
+                {loading ? "..." : `${numberFormat.format(totalRoles)} ${t("Defined")}`}
               </p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-lg">
@@ -152,7 +156,7 @@ export default function AdminDashboard() {
             </div>
           </div>
           <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span>RBAC permissions</span>
+            <span>{t("RBAC permissions")}</span>
             <LuArrowRight className="group-hover:translate-x-1 transition-transform" />
           </div>
         </Link>
@@ -164,10 +168,10 @@ export default function AdminDashboard() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                Organization
+                {t("Organization")}
               </p>
               <p className="text-2xl font-bold text-slate-900 mt-1">
-                {loading ? "..." : `${totalDepartments} Departments`}
+                {loading ? "..." : `${numberFormat.format(totalDepartments)} ${t("Departments")}`}
               </p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-lg">
@@ -175,7 +179,7 @@ export default function AdminDashboard() {
             </div>
           </div>
           <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span>Structure & divisions</span>
+            <span>{t("Structure & divisions")}</span>
             <LuArrowRight className="group-hover:translate-x-1 transition-transform" />
           </div>
         </Link>
@@ -187,10 +191,10 @@ export default function AdminDashboard() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                Recycle Bin
+                {t("Recycle Bin")}
               </p>
               <p className="text-2xl font-bold text-slate-900 mt-1">
-                {loading ? "..." : `${deletedCount} Deleted`}
+                {loading ? "..." : `${numberFormat.format(deletedCount)} ${t("Deleted")}`}
               </p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center text-lg">
@@ -198,7 +202,7 @@ export default function AdminDashboard() {
             </div>
           </div>
           <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span>Recovery center</span>
+            <span>{t("Recovery center")}</span>
             <LuArrowRight className="group-hover:translate-x-1 transition-transform" />
           </div>
         </Link>
@@ -207,15 +211,15 @@ export default function AdminDashboard() {
       {/* Admin Quick Action Hub */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-xs space-y-4">
-          <h2 className="text-base font-bold text-slate-900">Administration Controls</h2>
+          <h2 className="text-base font-bold text-slate-900">{t("Administration Controls")}</h2>
           <div className="grid grid-cols-2 gap-3">
             <Link
               href="/employees"
               className="p-4 rounded-xl bg-slate-50/70 hover:bg-slate-100/70 border border-slate-200/70 transition"
             >
               <LuUserPlus className="text-[#0084f4] text-lg mb-2" />
-              <p className="text-sm font-bold text-slate-900">User Management</p>
-              <p className="text-xs text-slate-500 mt-0.5">Quick add & role assignments</p>
+              <p className="text-sm font-bold text-slate-900">{t("User Management")}</p>
+              <p className="text-xs text-slate-500 mt-0.5">{t("Quick add & role assignments")}</p>
             </Link>
 
             <Link
@@ -223,8 +227,8 @@ export default function AdminDashboard() {
               className="p-4 rounded-xl bg-slate-50/70 hover:bg-slate-100/70 border border-slate-200/70 transition"
             >
               <LuShieldCheck className="text-indigo-600 text-lg mb-2" />
-              <p className="text-sm font-bold text-slate-900">Roles & Permissions</p>
-              <p className="text-xs text-slate-500 mt-0.5">RBAC permissions matrix</p>
+              <p className="text-sm font-bold text-slate-900">{t("Roles & Permissions")}</p>
+              <p className="text-xs text-slate-500 mt-0.5">{t("RBAC permissions matrix")}</p>
             </Link>
 
             <Link
@@ -232,8 +236,8 @@ export default function AdminDashboard() {
               className="p-4 rounded-xl bg-slate-50/70 hover:bg-slate-100/70 border border-slate-200/70 transition"
             >
               <LuBuilding2 className="text-emerald-600 text-lg mb-2" />
-              <p className="text-sm font-bold text-slate-900">Departments</p>
-              <p className="text-xs text-slate-500 mt-0.5">Structure & employee transfers</p>
+              <p className="text-sm font-bold text-slate-900">{t("Departments")}</p>
+              <p className="text-xs text-slate-500 mt-0.5">{t("Structure & employee transfers")}</p>
             </Link>
 
             <Link
@@ -241,8 +245,8 @@ export default function AdminDashboard() {
               className="p-4 rounded-xl bg-slate-50/70 hover:bg-slate-100/70 border border-slate-200/70 transition"
             >
               <LuClock className="text-sky-600 text-lg mb-2" />
-              <p className="text-sm font-bold text-slate-900">Work Schedules</p>
-              <p className="text-xs text-slate-500 mt-0.5">Shifts & working hours</p>
+              <p className="text-sm font-bold text-slate-900">{t("Work Schedules")}</p>
+              <p className="text-xs text-slate-500 mt-0.5">{t("Shifts & working hours")}</p>
             </Link>
 
             <Link
@@ -250,8 +254,8 @@ export default function AdminDashboard() {
               className="p-4 rounded-xl bg-slate-50/70 hover:bg-slate-100/70 border border-slate-200/70 transition"
             >
               <LuRotateCcw className="text-rose-600 text-lg mb-2" />
-              <p className="text-sm font-bold text-slate-900">Recycle Bin</p>
-              <p className="text-xs text-slate-500 mt-0.5">Restore deleted records</p>
+              <p className="text-sm font-bold text-slate-900">{t("Recycle Bin")}</p>
+              <p className="text-xs text-slate-500 mt-0.5">{t("Restore deleted records")}</p>
             </Link>
 
             <Link
@@ -259,8 +263,8 @@ export default function AdminDashboard() {
               className="p-4 rounded-xl bg-slate-50/70 hover:bg-slate-100/70 border border-slate-200/70 transition"
             >
               <LuSlidersHorizontal className="text-amber-600 text-lg mb-2" />
-              <p className="text-sm font-bold text-slate-900">System Settings</p>
-              <p className="text-xs text-slate-500 mt-0.5">Platform policies & security</p>
+              <p className="text-sm font-bold text-slate-900">{t("System Settings")}</p>
+              <p className="text-xs text-slate-500 mt-0.5">{t("Platform policies & security")}</p>
             </Link>
           </div>
         </div>
@@ -271,21 +275,21 @@ export default function AdminDashboard() {
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <LuHistory className="text-[#0084f4]" />
-                <span>Recent Audit Activity</span>
+                <span>{t("Recent Audit Activity")}</span>
               </h2>
               <Link
                 href="/audit-log"
                 className="text-xs font-semibold text-[#0084f4] hover:underline"
               >
-                View all logs
+                {t("View all logs")}
               </Link>
             </div>
 
             {loading ? (
-              <div className="py-8 text-center text-xs text-slate-400">Loading audit feed...</div>
+              <div className="py-8 text-center text-xs text-slate-400">{t("Loading audit feed...")}</div>
             ) : recentLogs.length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-400">
-                No recent administrative events recorded.
+                {t("No recent administrative events recorded.")}
               </div>
             ) : (
               <div className="space-y-2.5">
@@ -297,7 +301,7 @@ export default function AdminDashboard() {
                     <div>
                       <p className="font-semibold text-slate-800">{log.action}</p>
                       <p className="text-[10px] text-slate-400 mt-0.5">
-                        By {log.actorEmail} · {new Date(log.createdAt).toLocaleTimeString()}
+                        {t("By")} {log.actorEmail} · {new Date(log.createdAt).toLocaleTimeString(locale)}
                       </p>
                     </div>
                     <span className="text-[10px] font-semibold text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200">
@@ -310,9 +314,9 @@ export default function AdminDashboard() {
           </div>
 
           <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span>Auth: Better-Auth MongoAdapter</span>
+            <span>{t("Auth: Better-Auth MongoAdapter")}</span>
             <span className="text-slate-500 font-semibold">
-              Signed in as {user?.name || user?.email || "Authenticated user"}
+              {t("Signed in as")} {user?.name || user?.email || t("Authenticated user")}
             </span>
           </div>
         </div>
